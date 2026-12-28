@@ -1,109 +1,114 @@
 import os
 import pymysql
-from flask import Flask, request, jsonify, session
+from flask import Flask, request, jsonify, session, render_template
 from werkzeug.security import generate_password_hash, check_password_hash
-from dotenv import load_dotenv
 from db import get_db
-
-load_dotenv()
 
 app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY", "dev-secret-key")
 
 
 # ==========================================
-# FEATURE 1: REGISTER, LOGIN & LOGOUT
+# FRONTEND
 # ==========================================
+@app.route("/")
+def home():
+    return render_template("index.html")
 
+
+# ==========================================
+# AUTH (REGISTER, LOGIN, LOGOUT)
+# ==========================================
 @app.route("/api/register", methods=["POST"])
 def register():
-    data = request.get_json()
+    data = request.get_json() or {}
     full_name = data.get("full_name", "").strip()
     email = data.get("email", "").strip().lower()
     password = data.get("password", "")
-    phone_number = data.get("phone_number", "").strip()
-    institution = data.get("institution", "").strip()
+    role = data.get("role", "Participant").strip()
 
-    if not all([full_name, email, password, phone_number, institution]):
-        return jsonify({"error": "All fields are required"}), 400
+    if not full_name or not email or not password:
+        return jsonify({"error": "Full name, email, and password are required"}), 400
 
-    password_hash = generate_password_hash(password)
+    # Only allow self-registration for Participant or Organizer
+    if role not in ("Participant", "Organizer"):
+        return jsonify({"error": "You can only register as a Participant or Organizer"}), 403
+
+    pw_hash = generate_password_hash(password)
 
     conn = get_db()
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO `User` (email, full_name, password_hash) VALUES (%s, %s, %s)",
-                (email, full_name, password_hash),
+                "INSERT INTO `User` (full_name, email, password_hash, role) VALUES (%s, %s, %s, %s)",
+                (full_name, email, pw_hash, role),
             )
             new_user_id = cur.lastrowid
 
-            cur.execute(
-                "INSERT INTO Participant (user_id, phone_number, institution) VALUES (%s, %s, %s)",
-                (new_user_id, phone_number, institution),
-            )
+            if role == "Participant":
+                phone_number = data.get("phone_number", "").strip()
+                institution = data.get("institution", "").strip()
+                cur.execute(
+                    "INSERT INTO `Participant` (user_id, phone_number, institution) VALUES (%s, %s, %s)",
+                    (new_user_id, phone_number, institution),
+                )
+            elif role == "Organizer":
+                department = data.get("department", "").strip()
+                cur.execute(
+                    "INSERT INTO `Organizer` (user_id, department) VALUES (%s, %s)",
+                    (new_user_id, department),
+                )
+
         conn.commit()
-        return jsonify({"message": "Participant registered", "user_id": new_user_id}), 201
+        return jsonify({
+            "message": "Registration successful",
+            "user_id": new_user_id,
+            "role": role,
+        }), 201
     except pymysql.err.IntegrityError:
         conn.rollback()
         return jsonify({"error": "Email or phone number already exists"}), 409
     finally:
         conn.close()
 
-
 @app.route("/api/login", methods=["POST"])
 def login():
-    data = request.get_json()
+    data = request.get_json() or {}
     email = data.get("email", "").strip().lower()
     password = data.get("password", "")
 
+    if not email or not password:
+        return jsonify({"error": "Email and password are required"}), 400
+
     conn = get_db()
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT u.id, u.full_name, u.password_hash,
-                   (p.user_id IS NOT NULL) AS is_participant,
-                   (a.user_id IS NOT NULL) AS is_admin,
-                   (j.user_id IS NOT NULL) AS is_judge,
-                   (o.user_id IS NOT NULL) AS is_organizer,
-                   (v.user_id IS NOT NULL) AS is_volunteer
-            FROM `User` u
-            LEFT JOIN Participant p ON u.id = p.user_id
-            LEFT JOIN Admin a       ON u.id = a.user_id
-            LEFT JOIN Judge j       ON u.id = j.user_id
-            LEFT JOIN Organizer o   ON u.id = o.user_id
-            LEFT JOIN Volunteer v   ON u.id = v.user_id
-            WHERE u.email = %s
-            """,
-            (email,),
-        )
-        user = cur.fetchone()
-    conn.close()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT u.id, u.full_name, u.password_hash, u.role, p.team_id
+                FROM `User` u
+                LEFT JOIN `Participant` p ON u.id = p.user_id
+                WHERE u.email = %s
+                """,
+                (email,),
+            )
+            user = cur.fetchone()
+    finally:
+        conn.close()
 
     if not user or not check_password_hash(user["password_hash"], password):
         return jsonify({"error": "Invalid email or password"}), 401
 
-    roles = [
-        role
-        for role, flag in [
-            ("Participant", user["is_participant"]),
-            ("Admin", user["is_admin"]),
-            ("Judge", user["is_judge"]),
-            ("Organizer", user["is_organizer"]),
-            ("Volunteer", user["is_volunteer"]),
-        ]
-        if flag
-    ]
-
     session["user_id"] = user["id"]
     session["full_name"] = user["full_name"]
-    session["roles"] = roles
+    session["role"] = user["role"]
 
     return jsonify({
         "message": "Login successful",
         "user_id": user["id"],
         "full_name": user["full_name"],
-        "roles": roles,
+        "role": user["role"],
+        "team_id": user["team_id"],
     }), 200
 
 
@@ -114,24 +119,18 @@ def logout():
 
 
 # ==========================================
-# FEATURE 2: CREATE, VIEW & JOIN TEAMS
+# TEAMS
 # ==========================================
-
 @app.route("/api/teams", methods=["GET"])
 def get_teams():
     conn = get_db()
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT t.team_id, t.name, COUNT(p.user_id) AS member_count
-            FROM Team t
-            LEFT JOIN Participant p ON t.team_id = p.team_id
-            GROUP BY t.team_id, t.name
-            """
-        )
-        teams = cur.fetchall()
-    conn.close()
-    return jsonify(teams), 200
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT team_id, name FROM `Team` ORDER BY team_id ASC")
+            rows = cur.fetchall()
+        return jsonify(rows), 200
+    finally:
+        conn.close()
 
 
 @app.route("/api/teams", methods=["POST"])
@@ -139,32 +138,23 @@ def create_team():
     if "user_id" not in session:
         return jsonify({"error": "Login required"}), 401
 
-    data = request.get_json()
-    team_name = data.get("name", "").strip()
-    if not team_name:
+    data = request.get_json() or {}
+    name = data.get("name", "").strip()
+    if not name:
         return jsonify({"error": "Team name is required"}), 400
 
     conn = get_db()
     try:
         with conn.cursor() as cur:
-            # Make sure user isn't already in a team
-            cur.execute("SELECT team_id FROM Participant WHERE user_id = %s", (session["user_id"],))
-            participant = cur.fetchone()
-            if not participant:
-                return jsonify({"error": "Only participants can create teams"}), 403
-            if participant["team_id"] is not None:
-                return jsonify({"error": "You are already in a team"}), 400
-
-            # Create team & assign creator as LEAD
-            cur.execute("INSERT INTO Team (name) VALUES (%s)", (team_name,))
+            cur.execute("INSERT INTO `Team` (name) VALUES (%s)", (name,))
             team_id = cur.lastrowid
 
             cur.execute(
-                "UPDATE Participant SET team_id = %s, team_role = 'LEAD' WHERE user_id = %s",
+                "UPDATE `Participant` SET team_id = %s WHERE user_id = %s",
                 (team_id, session["user_id"]),
             )
         conn.commit()
-        return jsonify({"message": "Team created", "team_id": team_id, "role": "LEAD"}), 201
+        return jsonify({"message": "Team created", "team_id": team_id, "name": name}), 201
     except pymysql.err.IntegrityError:
         conn.rollback()
         return jsonify({"error": "Team name already exists"}), 409
@@ -180,48 +170,43 @@ def join_team(team_id):
     conn = get_db()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT team_id FROM Participant WHERE user_id = %s", (session["user_id"],))
-            participant = cur.fetchone()
-            if not participant:
-                return jsonify({"error": "Only participants can join teams"}), 403
-            if participant["team_id"] is not None:
-                return jsonify({"error": "You are already in a team"}), 400
-
-            cur.execute("SELECT team_id FROM Team WHERE team_id = %s", (team_id,))
+            cur.execute("SELECT team_id FROM `Team` WHERE team_id = %s", (team_id,))
             if not cur.fetchone():
                 return jsonify({"error": "Team not found"}), 404
 
             cur.execute(
-                "UPDATE Participant SET team_id = %s, team_role = 'MEMBER' WHERE user_id = %s",
+                "UPDATE `Participant` SET team_id = %s WHERE user_id = %s",
                 (team_id, session["user_id"]),
             )
         conn.commit()
-        return jsonify({"message": "Joined team", "team_id": team_id, "role": "MEMBER"}), 200
+        return jsonify({"message": "Joined team", "team_id": team_id}), 200
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
 
 # ==========================================
-# FEATURE 3: CREATE & VIEW PROJECTS
+# PROJECTS
 # ==========================================
-
 @app.route("/api/projects", methods=["GET"])
 def get_projects():
     conn = get_db()
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT pr.project_id, pr.title, t.name AS team_name,
-                   GROUP_CONCAT(pl.programming_language SEPARATOR ', ') AS languages
-            FROM Project pr
-            JOIN Team t ON pr.team_id = t.team_id
-            LEFT JOIN Project_Language pl ON pr.project_id = pl.project_id
-            GROUP BY pr.project_id, pr.title, t.name
-            """
-        )
-        projects = cur.fetchall()
-    conn.close()
-    return jsonify(projects), 200
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT p.project_id, p.title, p.description, p.team_id, t.name AS team_name
+                FROM `Project` p
+                JOIN `Team` t ON p.team_id = t.team_id
+                ORDER BY p.project_id ASC
+                """
+            )
+            rows = cur.fetchall()
+        return jsonify(rows), 200
+    finally:
+        conn.close()
 
 
 @app.route("/api/projects", methods=["POST"])
@@ -229,9 +214,9 @@ def create_project():
     if "user_id" not in session:
         return jsonify({"error": "Login required"}), 401
 
-    data = request.get_json()
+    data = request.get_json() or {}
     title = data.get("title", "").strip()
-    languages = data.get("languages", [])  # e.g., ["Python", "SQL"]
+    description = data.get("description", "").strip()
 
     if not title:
         return jsonify({"error": "Project title is required"}), 400
@@ -239,30 +224,88 @@ def create_project():
     conn = get_db()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT team_id FROM Participant WHERE user_id = %s", (session["user_id"],))
-            participant = cur.fetchone()
-            if not participant or participant["team_id"] is None:
-                return jsonify({"error": "You must be in a team to create a project"}), 403
-
-            team_id = participant["team_id"]
             cur.execute(
-                "INSERT INTO Project (title, team_id) VALUES (%s, %s)",
-                (title, team_id),
+                "SELECT team_id FROM `Participant` WHERE user_id = %s",
+                (session["user_id"],),
+            )
+            row = cur.fetchone()
+            if not row or not row["team_id"]:
+                return jsonify({"error": "You must create or join a team before creating a project"}), 400
+
+            team_id = row["team_id"]
+            cur.execute(
+                "INSERT INTO `Project` (title, description, team_id) VALUES (%s, %s, %s)",
+                (title, description, team_id),
             )
             project_id = cur.lastrowid
-
-            for lang in languages:
-                lang_clean = lang.strip()
-                if lang_clean:
-                    cur.execute(
-                        "INSERT INTO Project_Language (project_id, programming_language) VALUES (%s, %s)",
-                        (project_id, lang_clean),
-                    )
         conn.commit()
-        return jsonify({"message": "Project created", "project_id": project_id}), 201
+        return jsonify({
+            "message": "Project created",
+            "project_id": project_id,
+            "team_id": team_id,
+        }), 201
     except pymysql.err.IntegrityError:
         conn.rollback()
-        return jsonify({"error": "Your team already has a project"}), 409
+        return jsonify({"error": "Your team already has a project or title is taken"}), 409
+    finally:
+        conn.close()
+# ==========================================
+# ORGANIZER: ADD JUDGES & VOLUNTEERS
+# ==========================================
+@app.route("/api/organizer/users", methods=["POST"])
+def organizer_create_user():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    if session.get("role") != "Organizer":
+        return jsonify({"error": "Organizer access required"}), 403
+
+    data = request.get_json() or {}
+    full_name = data.get("full_name", "").strip()
+    email = data.get("email", "").strip().lower()
+    password = data.get("password", "")
+    role = data.get("role", "").strip()
+
+    if not full_name or not email or not password:
+        return jsonify({"error": "Full name, email, and password are required"}), 400
+
+    if role not in ("Judge", "Volunteer"):
+        return jsonify({"error": "Organizers can only create Judge or Volunteer accounts"}), 400
+
+    pw_hash = generate_password_hash(password)
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO `User` (full_name, email, password_hash, role) VALUES (%s, %s, %s, %s)",
+                (full_name, email, pw_hash, role),
+            )
+            new_user_id = cur.lastrowid
+
+            if role == "Judge":
+                organization = data.get("organization", "").strip()
+                expertise = data.get("expertise", "").strip()
+                cur.execute(
+                    "INSERT INTO `Judge` (user_id, organization, expertise) VALUES (%s, %s, %s)",
+                    (new_user_id, organization, expertise),
+                )
+            elif role == "Volunteer":
+                volunteer_code = data.get("volunteer_code", "").strip() or None
+                cur.execute(
+                    "INSERT INTO `Volunteer` (user_id, volunteer_code) VALUES (%s, %s)",
+                    (new_user_id, volunteer_code),
+                )
+
+        conn.commit()
+        return jsonify({
+            "message": f"{role} account created",
+            "user_id": new_user_id,
+            "role": role,
+        }), 201
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"error": "Email or volunteer code already exists"}), 409
     finally:
         conn.close()
 

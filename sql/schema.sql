@@ -12,8 +12,9 @@ CREATE TABLE `User` (
     id INT AUTO_INCREMENT PRIMARY KEY,
     email VARCHAR(150) NOT NULL UNIQUE,
     full_name VARCHAR(120) NOT NULL,
-    password_hash VARCHAR(255) NOT NULL
-) ENGINE=InnoDB;
+    password_hash VARCHAR(255) NOT NULL,
+    role ENUM('Participant', 'Organizer', 'Volunteer', 'Judge', 'Admin') NOT NULL DEFAULT 'Participant'
+    ) ENGINE=InnoDB;
 
 CREATE TABLE Team (
     team_id INT AUTO_INCREMENT PRIMARY KEY,
@@ -33,7 +34,8 @@ CREATE TABLE Participant (
 
 CREATE TABLE Organizer (
     user_id INT PRIMARY KEY,
-    FOREIGN KEY (user_id) REFERENCES `User`(id) ON DELETE CASCADE
+    FOREIGN KEY (user_id) REFERENCES `User`(id) ON DELETE CASCADE,
+    department VARCHAR(100) NULL
 ) ENGINE=InnoDB;
 
 CREATE TABLE Admin (
