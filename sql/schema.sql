@@ -159,11 +159,30 @@ CREATE TABLE Occupies (
     FOREIGN KEY (venue_id) REFERENCES Venue_Area(venue_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+CREATE TABLE Sponsor (
+    sponsor_id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(120) NOT NULL UNIQUE,
+    organizer_id INT NOT NULL,
+    FOREIGN KEY (organizer_id) REFERENCES Organizer(user_id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+CREATE TABLE Contribution (
+    contribution_id INT AUTO_INCREMENT PRIMARY KEY,
+    amount DECIMAL(10,2) NOT NULL,
+    sponsor_id INT NOT NULL,
+    FOREIGN KEY (sponsor_id) REFERENCES Sponsor(sponsor_id) ON DELETE CASCADE,
+    CHECK (amount > 0)
+) ENGINE=InnoDB;
+
 CREATE TABLE Session (
     session_id INT AUTO_INCREMENT PRIMARY KEY,
     title VARCHAR(150) NOT NULL,
-    start_at DATETIME NOT NULL,
+    start_at DATETIME NULL,
+    venue_id INT NULL,
+    sponsor_id INT NULL,
     organizer_id INT NOT NULL,
+    FOREIGN KEY (venue_id) REFERENCES Venue_Area(venue_id) ON DELETE SET NULL,
+    FOREIGN KEY (sponsor_id) REFERENCES Sponsor(sponsor_id) ON DELETE SET NULL,
     FOREIGN KEY (organizer_id) REFERENCES Organizer(user_id) ON DELETE RESTRICT
 ) ENGINE=InnoDB;
 
@@ -187,9 +206,15 @@ CREATE TABLE Inventory_Item (
 CREATE TABLE Borrows (
     participant_id INT NOT NULL,
     item_id INT NOT NULL,
+    session_id INT NULL,
+    quantity INT NOT NULL DEFAULT 1,
+    status ENUM('PENDING', 'APPROVED', 'REJECTED', 'RETURNED') NOT NULL DEFAULT 'PENDING',
+    requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (participant_id, item_id),
     FOREIGN KEY (participant_id) REFERENCES Participant(user_id) ON DELETE CASCADE,
-    FOREIGN KEY (item_id) REFERENCES Inventory_Item(item_id) ON DELETE CASCADE
+    FOREIGN KEY (item_id) REFERENCES Inventory_Item(item_id) ON DELETE CASCADE,
+    FOREIGN KEY (session_id) REFERENCES Session(session_id) ON DELETE SET NULL,
+    CHECK (quantity > 0)
 ) ENGINE=InnoDB;
 
 CREATE TABLE Expense (
@@ -197,20 +222,5 @@ CREATE TABLE Expense (
     amount DECIMAL(10,2) NOT NULL,
     organizer_id INT NOT NULL,
     FOREIGN KEY (organizer_id) REFERENCES Organizer(user_id) ON DELETE RESTRICT,
-    CHECK (amount > 0)
-) ENGINE=InnoDB;
-
-CREATE TABLE Sponsor (
-    sponsor_id INT AUTO_INCREMENT PRIMARY KEY,
-    name VARCHAR(120) NOT NULL UNIQUE,
-    organizer_id INT NOT NULL,
-    FOREIGN KEY (organizer_id) REFERENCES Organizer(user_id) ON DELETE RESTRICT
-) ENGINE=InnoDB;
-
-CREATE TABLE Contribution (
-    contribution_id INT AUTO_INCREMENT PRIMARY KEY,
-    amount DECIMAL(10,2) NOT NULL,
-    sponsor_id INT NOT NULL,
-    FOREIGN KEY (sponsor_id) REFERENCES Sponsor(sponsor_id) ON DELETE CASCADE,
     CHECK (amount > 0)
 ) ENGINE=InnoDB;

@@ -1,6 +1,6 @@
 from typing import Any, Dict
 
-from queries.connection import _count, db_cursor
+from .connection import _count, db_cursor
 
 
 def get_role_view(role: str, user_id: int) -> Dict[str, Any]:
@@ -132,8 +132,8 @@ def get_role_view(role: str, user_id: int) -> Dict[str, Any]:
                 "Incidents": _count(cur, "SELECT COUNT(*) AS cnt FROM `Incident`"),
             }
             cur.execute(
-                "SELECT u.id, u.full_name, u.email, u.role AS role_name, COALESCE(v.volunteer_code, '—') AS role_code "
-                "FROM `User` u LEFT JOIN `Volunteer` v ON v.volunteer_id = u.id ORDER BY u.id ASC LIMIT 10"
+                "SELECT u.id, u.full_name, u.email, u.role AS role_name, COALESCE(v.volunteer_id, '—') AS role_code "
+                "FROM `User` u LEFT JOIN `Volunteer` v ON v.user_id = u.id ORDER BY u.id ASC LIMIT 10"
             )
             users = [[r["id"], r["full_name"], r["email"], (r["role_name"] or "Unassigned").title(), r["role_code"]] for r in cur.fetchall()]
             cur.execute(

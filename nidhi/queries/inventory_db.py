@@ -2,7 +2,7 @@ from typing import Any, Dict, List, Optional
 
 import pymysql
 
-from queries.connection import _exists, _require_owned, db_cursor, generate_unique_item_id, query_all, query_one
+from .connection import _exists, _require_owned, db_cursor, generate_unique_item_id, query_all, query_one
 
 
 def list_inventory_items(search: str = "", organizer_id: Optional[int] = None) -> List[Dict[str, Any]]:

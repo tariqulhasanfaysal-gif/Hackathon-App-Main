@@ -1,6 +1,6 @@
 from typing import Any, Dict, List, Optional
 
-from queries.connection import _require_owned, db_cursor, execute_write, query_all
+from .connection import _require_owned, db_cursor, execute_write, query_all
 
 
 def list_borrows(

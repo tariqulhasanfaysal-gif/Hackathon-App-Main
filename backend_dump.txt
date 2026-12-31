@@ -1,0 +1,3866 @@
+﻿===== app.py =====
+import os
+from flask import Flask, render_template, redirect, url_for, session
+
+# Your blueprints
+from auth import auth_bp
+from teams import teams_bp
+from projects import projects_bp
+from organizer import organizer_bp
+
+# Teammate 2's blueprints (adjust filenames if saved differently)
+from awards import awards_bp
+from budget import budget_bp
+from judging import judging_bp
+
+# Nidhi's feature controllers (skip auth_controller to keep your login/signup)
+from controllers import (
+    borrows_controller,
+    events_controller,
+    home_controller,
+    inventory_controller,
+)
+from controllers.common import get_csrf_token
+
+app = Flask(__name__)
+app.secret_key = os.getenv("SECRET_KEY", "dev-secret-key")
+
+# Register all blueprints
+app.register_blueprint(auth_bp)
+app.register_blueprint(teams_bp)
+app.register_blueprint(projects_bp)
+app.register_blueprint(organizer_bp)
+app.register_blueprint(awards_bp)
+app.register_blueprint(budget_bp)
+app.register_blueprint(judging_bp)
+
+# Register Nidhi's non-auth controllers
+home_controller.register_routes(app)
+events_controller.register_routes(app)
+inventory_controller.register_routes(app)
+borrows_controller.register_routes(app)
+
+
+# Inject CSRF token for Nidhi's Jinja forms
+# (If her templates call {{ csrf_token() }} with parentheses, return get_csrf_token without calling it)
+@app.context_processor
+def inject_csrf():
+    return {"csrf_token": get_csrf_token()}
+
+
+# Keep /, /login, and /logout directly on app so Nidhi's url_for("login") / url_for("logout") resolve cleanly
+@app.route("/")
+def portal():
+    return render_template("index.html")
+
+
+@app.route("/login", methods=["GET"])
+def login():
+    return redirect(url_for("portal"))
+
+
+@app.route("/logout", methods=["GET"])
+def logout():
+    session.clear()
+    return redirect(url_for("portal"))
+
+
+if __name__ == "__main__":
+    app.run(debug=True)
+===== db.py =====
+import os
+import pymysql
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+def get_db():
+    return pymysql.connect(
+        host=os.getenv("DB_HOST", "localhost"),
+        port=int(os.getenv("DB_PORT", "3306")),
+        user=os.getenv("DB_USER", "root"),
+        password=os.getenv("DB_PASSWORD", ""),
+        database=os.getenv("DB_NAME", "hackathon_db"),
+        cursorclass=pymysql.cursors.DictCursor,
+    )
+
+
+if __name__ == "__main__":
+    conn = get_db()
+    with conn.cursor() as cur:
+        cur.execute("SHOW TABLES")
+        tables = cur.fetchall()
+    conn.close()
+    print(f"Connected successfully! Found {len(tables)} tables.")
+===== sql/schema.sql =====
+USE hackathon_db;
+
+SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS Contribution, Sponsor, Expense, Borrows, Inventory_Item,
+  Works, Volunteer_Shift, Attends, Session, Occupies, Booking, Venue_Area,
+  Award_Judge, Award, Certificate, Score, Submission, Project_Language, Project,
+  Incident, Judge, Volunteer, Admin, Organizer, Participant, Team, `User`;
+SET FOREIGN_KEY_CHECKS = 1;
+
+-- 1. Users, Roles & Incidents
+CREATE TABLE `User` (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    email VARCHAR(150) NOT NULL UNIQUE,
+    full_name VARCHAR(120) NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role ENUM('Participant', 'Organizer', 'Volunteer', 'Judge', 'Admin') NOT NULL DEFAULT 'Participant'
+    ) ENGINE=InnoDB;
+
+CREATE TABLE Team (
+    team_id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(120) NOT NULL UNIQUE
+) ENGINE=InnoDB;
+
+CREATE TABLE Participant (
+    user_id INT PRIMARY KEY,
+    phone_number VARCHAR(20) NOT NULL UNIQUE,
+    institution VARCHAR(150) NOT NULL,
+    team_id INT NULL,
+    team_role VARCHAR(10) NULL,
+    FOREIGN KEY (user_id) REFERENCES `User`(id) ON DELETE CASCADE,
+    FOREIGN KEY (team_id) REFERENCES Team(team_id) ON DELETE SET NULL,
+    CHECK (team_role IS NULL OR team_role IN ('LEAD', 'MEMBER'))
+) ENGINE=InnoDB;
+
+CREATE TABLE Organizer (
+    user_id INT PRIMARY KEY,
+    FOREIGN KEY (user_id) REFERENCES `User`(id) ON DELETE CASCADE,
+    department VARCHAR(100) NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE Admin (
+    user_id INT PRIMARY KEY,
+    admin_id VARCHAR(30) UNIQUE,
+    FOREIGN KEY (user_id) REFERENCES `User`(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE Volunteer (
+    user_id INT PRIMARY KEY,
+    volunteer_id VARCHAR(30) UNIQUE,
+    FOREIGN KEY (user_id) REFERENCES `User`(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE Judge (
+    user_id INT PRIMARY KEY,
+    judge_id VARCHAR(30) UNIQUE,
+    qualification VARCHAR(150),
+    FOREIGN KEY (user_id) REFERENCES `User`(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE Incident (
+    incident_id INT AUTO_INCREMENT PRIMARY KEY,
+    severity VARCHAR(30) NOT NULL,
+    reported_by INT NOT NULL,
+    FOREIGN KEY (reported_by) REFERENCES `User`(id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+CREATE TABLE Volunteer_Shift (
+    shift_id INT AUTO_INCREMENT PRIMARY KEY,
+    capacity INT NOT NULL,
+    CHECK (capacity > 0)
+) ENGINE=InnoDB;
+
+CREATE TABLE Works (
+    shift_id INT NOT NULL,
+    volunteer_id INT NOT NULL,
+    PRIMARY KEY (shift_id, volunteer_id),
+    FOREIGN KEY (shift_id) REFERENCES Volunteer_Shift(shift_id) ON DELETE CASCADE,
+    FOREIGN KEY (volunteer_id) REFERENCES Volunteer(user_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- 2. Projects, Submissions, Judging & Awards
+CREATE TABLE Project (
+    project_id INT AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(150) NOT NULL,
+    team_id INT NOT NULL UNIQUE,
+    FOREIGN KEY (team_id) REFERENCES Team(team_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE Project_Language (
+    project_id INT NOT NULL,
+    programming_language VARCHAR(50) NOT NULL,
+    PRIMARY KEY (project_id, programming_language),
+    FOREIGN KEY (project_id) REFERENCES Project(project_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE Submission (
+    submission_id INT AUTO_INCREMENT PRIMARY KEY,
+    repo_url VARCHAR(255) NOT NULL,
+    project_id INT NOT NULL,
+    FOREIGN KEY (project_id) REFERENCES Project(project_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE Score (
+    judge_id INT NOT NULL,
+    submission_id INT NOT NULL,
+    score DECIMAL(5,2) NOT NULL,
+    PRIMARY KEY (judge_id, submission_id),
+    FOREIGN KEY (judge_id) REFERENCES Judge(user_id) ON DELETE CASCADE,
+    FOREIGN KEY (submission_id) REFERENCES Submission(submission_id) ON DELETE CASCADE,
+    CHECK (score >= 0 AND score <= 100)
+) ENGINE=InnoDB;
+
+CREATE TABLE Certificate (
+    certificate_id INT AUTO_INCREMENT PRIMARY KEY,
+    participant_id INT NOT NULL,
+    FOREIGN KEY (participant_id) REFERENCES Participant(user_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE Award (
+    award_id INT AUTO_INCREMENT PRIMARY KEY,
+    award_name VARCHAR(120) NOT NULL,
+    team_id INT NOT NULL,
+    FOREIGN KEY (team_id) REFERENCES Team(team_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE Award_Judge (
+    award_id INT NOT NULL,
+    judge_id INT NOT NULL,
+    PRIMARY KEY (award_id, judge_id),
+    FOREIGN KEY (award_id) REFERENCES Award(award_id) ON DELETE CASCADE,
+    FOREIGN KEY (judge_id) REFERENCES Judge(user_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- 3. Venues, Bookings, Sessions, Inventory & Finance
+CREATE TABLE Venue_Area (
+    venue_id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(120) NOT NULL UNIQUE
+) ENGINE=InnoDB;
+
+CREATE TABLE Booking (
+    booking_id INT AUTO_INCREMENT PRIMARY KEY,
+    start_at DATETIME NOT NULL,
+    team_id INT NOT NULL,
+    venue_id INT NOT NULL,
+    organizer_id INT NOT NULL,
+    UNIQUE KEY uq_booking_venue_slot (venue_id, start_at),
+    FOREIGN KEY (team_id) REFERENCES Team(team_id) ON DELETE CASCADE,
+    FOREIGN KEY (venue_id) REFERENCES Venue_Area(venue_id) ON DELETE CASCADE,
+    FOREIGN KEY (organizer_id) REFERENCES Organizer(user_id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+CREATE TABLE Occupies (
+    team_id INT NOT NULL,
+    venue_id INT NOT NULL,
+    checkin_time DATETIME NOT NULL,
+    checkout_time DATETIME NULL,
+    PRIMARY KEY (team_id, venue_id, checkin_time),
+    FOREIGN KEY (team_id) REFERENCES Team(team_id) ON DELETE CASCADE,
+    FOREIGN KEY (venue_id) REFERENCES Venue_Area(venue_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE Session (
+    session_id INT AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(150) NOT NULL,
+    start_at DATETIME NOT NULL,
+    organizer_id INT NOT NULL,
+    FOREIGN KEY (organizer_id) REFERENCES Organizer(user_id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+CREATE TABLE Attends (
+    participant_id INT NOT NULL,
+    session_id INT NOT NULL,
+    PRIMARY KEY (participant_id, session_id),
+    FOREIGN KEY (participant_id) REFERENCES Participant(user_id) ON DELETE CASCADE,
+    FOREIGN KEY (session_id) REFERENCES Session(session_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE Inventory_Item (
+    item_id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(120) NOT NULL,
+    quantity_available INT NOT NULL,
+    organizer_id INT NOT NULL,
+    FOREIGN KEY (organizer_id) REFERENCES Organizer(user_id) ON DELETE RESTRICT,
+    CHECK (quantity_available >= 0)
+) ENGINE=InnoDB;
+
+CREATE TABLE Borrows (
+    participant_id INT NOT NULL,
+    item_id INT NOT NULL,
+    PRIMARY KEY (participant_id, item_id),
+    FOREIGN KEY (participant_id) REFERENCES Participant(user_id) ON DELETE CASCADE,
+    FOREIGN KEY (item_id) REFERENCES Inventory_Item(item_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE Expense (
+    expense_id INT AUTO_INCREMENT PRIMARY KEY,
+    amount DECIMAL(10,2) NOT NULL,
+    organizer_id INT NOT NULL,
+    FOREIGN KEY (organizer_id) REFERENCES Organizer(user_id) ON DELETE RESTRICT,
+    CHECK (amount > 0)
+) ENGINE=InnoDB;
+
+CREATE TABLE Sponsor (
+    sponsor_id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(120) NOT NULL UNIQUE,
+    organizer_id INT NOT NULL,
+    FOREIGN KEY (organizer_id) REFERENCES Organizer(user_id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+CREATE TABLE Contribution (
+    contribution_id INT AUTO_INCREMENT PRIMARY KEY,
+    amount DECIMAL(10,2) NOT NULL,
+    sponsor_id INT NOT NULL,
+    FOREIGN KEY (sponsor_id) REFERENCES Sponsor(sponsor_id) ON DELETE CASCADE,
+    CHECK (amount > 0)
+) ENGINE=InnoDB;
+===== .gitignore =====
+.env
+__pycache__/
+*.pyc
+venv/
+.venv/
+.DS_Store
+===== faysal\admin.py =====
+import pymysql
+from flask import Blueprint, request, jsonify, session
+from werkzeug.security import generate_password_hash
+from db import get_db
+
+admin_bp = Blueprint("admin", __name__)
+
+
+def _is_admin(cur, user_id):
+    cur.execute("SELECT user_id FROM `Admin` WHERE user_id = %s", (user_id,))
+    return cur.fetchone() is not None
+
+
+@admin_bp.route("/api/admin/users", methods=["POST"])
+def create_admin():
+    data = request.get_json() or {}
+    full_name = str(data.get("full_name", "")).strip()
+    email = str(data.get("email", "")).strip().lower()
+    password = data.get("password", "")
+    admin_id = str(data.get("admin_id", "")).strip() or None
+
+    if not full_name or not email or not password:
+        return jsonify({"error": "full_name, email, and password are required"}), 400
+    if admin_id and len(admin_id) > 30:
+        return jsonify({"error": "admin_id must be 30 characters or fewer"}), 400
+
+    pw_hash = generate_password_hash(password)
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*) AS cnt FROM `Admin`")
+            has_admins = cur.fetchone()["cnt"] > 0
+
+            if has_admins:
+                if "user_id" not in session:
+                    return jsonify({"error": "Login required"}), 401
+                if not _is_admin(cur, session["user_id"]):
+                    return jsonify({"error": "Admin access required"}), 403
+
+            cur.execute(
+                "INSERT INTO `User` (full_name, email, password_hash, role) VALUES (%s, %s, %s, 'Admin')",
+                (full_name, email, pw_hash),
+            )
+            new_user_id = cur.lastrowid
+            cur.execute(
+                "INSERT INTO `Admin` (user_id, admin_id) VALUES (%s, %s)",
+                (new_user_id, admin_id),
+            )
+        conn.commit()
+        return jsonify({
+            "message": "Admin account created",
+            "user_id": new_user_id,
+            "admin_id": admin_id,
+        }), 201
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"error": "Email or admin_id already exists"}), 409
+    finally:
+        conn.close()
+
+
+@admin_bp.route("/api/admin/overview", methods=["GET"])
+def admin_overview():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if not _is_admin(cur, session["user_id"]):
+                return jsonify({"error": "Admin access required"}), 403
+
+            counts = {}
+            for key, table in (
+                ("users", "User"),
+                ("teams", "Team"),
+                ("projects", "Project"),
+                ("submissions", "Submission"),
+                ("incidents", "Incident"),
+            ):
+                cur.execute(f"SELECT COUNT(*) AS cnt FROM `{table}`")
+                counts[key] = cur.fetchone()["cnt"]
+
+            cur.execute(
+                """
+                SELECT u.id, u.full_name, u.email, u.role,
+                       COALESCE(a.admin_id, j.judge_id, v.volunteer_id) AS role_code
+                FROM `User` u
+                LEFT JOIN `Admin` a ON u.id = a.user_id
+                LEFT JOIN `Judge` j ON u.id = j.user_id
+                LEFT JOIN `Volunteer` v ON u.id = v.user_id
+                ORDER BY u.id ASC
+                """
+            )
+            users = cur.fetchall()
+
+            cur.execute(
+                """
+                SELECT i.incident_id, i.severity, u.full_name AS reported_by
+                FROM `Incident` i
+                JOIN `User` u ON i.reported_by = u.id
+                ORDER BY i.incident_id DESC
+                """
+            )
+            incidents = cur.fetchall()
+
+        return jsonify({
+            "counts": counts,
+            "users": users,
+            "incidents": incidents,
+        }), 200
+    finally:
+        conn.close()
+
+
+@admin_bp.route("/api/admin/users/<int:user_id>", methods=["DELETE"])
+def delete_user(user_id):
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    if user_id == session["user_id"]:
+        return jsonify({"error": "You cannot delete your own account"}), 400
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if not _is_admin(cur, session["user_id"]):
+                return jsonify({"error": "Admin access required"}), 403
+
+            cur.execute("DELETE FROM `User` WHERE id = %s", (user_id,))
+            if cur.rowcount == 0:
+                return jsonify({"error": "User not found"}), 404
+        conn.commit()
+        return jsonify({"message": "User deleted"}), 200
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({
+            "error": "Cannot delete user because other records (incidents, bookings, sessions, or finance) reference them"
+        }), 409
+    finally:
+        conn.close()
+===== faysal\auth.py =====
+import pymysql
+from flask import Blueprint, request, jsonify, session
+from werkzeug.security import generate_password_hash, check_password_hash
+from db import get_db
+
+auth_bp = Blueprint("auth", __name__)
+
+
+@auth_bp.route("/api/register", methods=["POST"])
+def api_register():
+    data = request.get_json() or {}
+    full_name = data.get("full_name", "").strip()
+    email = data.get("email", "").strip().lower()
+    password = data.get("password", "")
+    role = data.get("role", "Participant").strip()
+
+    if not full_name or not email or not password:
+        return jsonify({"error": "Full name, email, and password are required"}), 400
+
+    if role not in ("Participant", "Organizer"):
+        return jsonify({"error": "You can only register as a Participant or Organizer"}), 403
+
+    phone_number = data.get("phone_number", "").strip()
+    institution = data.get("institution", "").strip()
+    if role == "Participant" and (not phone_number or not institution):
+        return jsonify({"error": "Phone number and institution are required"}), 400
+
+    pw_hash = generate_password_hash(password)
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO `User` (full_name, email, password_hash, role) VALUES (%s, %s, %s, %s)",
+                (full_name, email, pw_hash, role),
+            )
+            new_user_id = cur.lastrowid
+
+            if role == "Participant":
+                cur.execute(
+                    "INSERT INTO `Participant` (user_id, phone_number, institution) VALUES (%s, %s, %s)",
+                    (new_user_id, phone_number, institution),
+                )
+            elif role == "Organizer":
+                department = data.get("department", "").strip() or None
+                cur.execute(
+                    "INSERT INTO `Organizer` (user_id, department) VALUES (%s, %s)",
+                    (new_user_id, department),
+                )
+
+        conn.commit()
+        return jsonify({
+            "message": "Registration successful",
+            "user_id": new_user_id,
+            "role": role,
+        }), 201
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"error": "Email or phone number already exists"}), 409
+    finally:
+        conn.close()
+
+
+@auth_bp.route("/api/login", methods=["POST"])
+def api_login():
+    data = request.get_json() or {}
+    email = data.get("email", "").strip().lower()
+    password = data.get("password", "")
+
+    if not email or not password:
+        return jsonify({"error": "Email and password are required"}), 400
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    u.id,
+                    u.email,
+                    u.full_name,
+                    u.password_hash,
+                    u.role,
+                    p.team_id,
+                    p.team_role,
+                    COALESCE(j.judge_id, v.volunteer_id, a.admin_id) AS role_code
+                FROM `User` u
+                LEFT JOIN `Participant` p ON u.id = p.user_id
+                LEFT JOIN `Judge` j ON u.id = j.user_id
+                LEFT JOIN `Volunteer` v ON u.id = v.user_id
+                LEFT JOIN `Admin` a ON u.id = a.user_id
+                WHERE u.email = %s
+                """,
+                (email,),
+            )
+            user = cur.fetchone()
+    finally:
+        conn.close()
+
+    if not user or not check_password_hash(user["password_hash"], password):
+        return jsonify({"error": "Invalid email or password"}), 401
+
+    session.clear()
+    session["user_id"] = user["id"]
+    session["email"] = user["email"]
+    session["full_name"] = user["full_name"]
+    session["role"] = user["role"].lower()  # matches Nidhi's lowercase ROLES keys
+    session["role_code"] = user["role_code"]
+
+    return jsonify({
+        "message": "Login successful",
+        "user_id": user["id"],
+        "full_name": user["full_name"],
+        "role": user["role"],               # Title Case for index.html
+        "team_id": user["team_id"],
+        "team_role": user["team_role"],
+    }), 200
+
+
+@auth_bp.route("/api/logout", methods=["POST"])
+def api_logout():
+    session.clear()
+    return jsonify({"message": "Logged out"}), 200
+
+
+@auth_bp.route("/api/me", methods=["GET"])
+def me():
+    if "user_id" not in session:
+        return jsonify({"logged_in": False}), 200
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT u.id, u.full_name, u.role, p.team_id, p.team_role
+                FROM `User` u
+                LEFT JOIN `Participant` p ON u.id = p.user_id
+                WHERE u.id = %s
+                """,
+                (session["user_id"],),
+            )
+            user = cur.fetchone()
+    finally:
+        conn.close()
+
+    if not user:
+        session.clear()
+        return jsonify({"logged_in": False}), 200
+
+    return jsonify({
+        "logged_in": True,
+        "user_id": user["id"],
+        "full_name": user["full_name"],
+        "role": user["role"],
+        "team_id": user["team_id"],
+        "team_role": user["team_role"],
+    }), 200
+===== faysal\incidents.py =====
+from flask import Blueprint, request, jsonify, session
+from db import get_db
+
+incidents_bp = Blueprint("incidents", __name__)
+
+
+def _can_view_all_incidents(cur, user_id):
+    for table in ("Admin", "Organizer", "Volunteer"):
+        cur.execute(f"SELECT user_id FROM `{table}` WHERE user_id = %s", (user_id,))
+        if cur.fetchone():
+            return True
+    return False
+
+
+def _is_admin(cur, user_id):
+    cur.execute("SELECT user_id FROM `Admin` WHERE user_id = %s", (user_id,))
+    return cur.fetchone() is not None
+
+
+@incidents_bp.route("/api/incidents", methods=["GET"])
+def get_incidents():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if _can_view_all_incidents(cur, session["user_id"]):
+                cur.execute(
+                    """
+                    SELECT i.incident_id, i.severity, i.reported_by,
+                           u.full_name AS reporter_name, u.role AS reporter_role
+                    FROM `Incident` i
+                    JOIN `User` u ON i.reported_by = u.id
+                    ORDER BY i.incident_id DESC
+                    """
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT i.incident_id, i.severity, i.reported_by,
+                           u.full_name AS reporter_name, u.role AS reporter_role
+                    FROM `Incident` i
+                    JOIN `User` u ON i.reported_by = u.id
+                    WHERE i.reported_by = %s
+                    ORDER BY i.incident_id DESC
+                    """,
+                    (session["user_id"],),
+                )
+            rows = cur.fetchall()
+        return jsonify(rows), 200
+    finally:
+        conn.close()
+
+
+@incidents_bp.route("/api/incidents", methods=["POST"])
+def report_incident():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    data = request.get_json() or {}
+    severity = str(data.get("severity", "")).strip()
+    if not severity or len(severity) > 30:
+        return jsonify({"error": "severity is required (e.g., Low, Medium, High, Critical)"}), 400
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO `Incident` (severity, reported_by) VALUES (%s, %s)",
+                (severity, session["user_id"]),
+            )
+            incident_id = cur.lastrowid
+        conn.commit()
+        return jsonify({
+            "message": "Incident reported",
+            "incident_id": incident_id,
+            "severity": severity,
+        }), 201
+    finally:
+        conn.close()
+
+
+@incidents_bp.route("/api/incidents/<int:incident_id>", methods=["DELETE"])
+def delete_incident(incident_id):
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if not _is_admin(cur, session["user_id"]):
+                return jsonify({"error": "Only admins can delete incidents"}), 403
+
+            cur.execute("DELETE FROM `Incident` WHERE incident_id = %s", (incident_id,))
+            if cur.rowcount == 0:
+                return jsonify({"error": "Incident not found"}), 404
+        conn.commit()
+        return jsonify({"message": "Incident deleted"}), 200
+    finally:
+        conn.close()
+===== faysal\languages.py =====
+import pymysql
+from flask import Blueprint, request, jsonify, session
+from db import get_db
+
+languages_bp = Blueprint("languages", __name__)
+
+
+def _user_owns_project(cur, user_id, project_id):
+    cur.execute(
+        """
+        SELECT p.project_id
+        FROM `Project` p
+        JOIN `Participant` pt ON p.team_id = pt.team_id
+        WHERE p.project_id = %s AND pt.user_id = %s
+        """,
+        (project_id, user_id),
+    )
+    return cur.fetchone() is not None
+
+
+@languages_bp.route("/api/projects/<int:project_id>/languages", methods=["GET"])
+def get_project_languages(project_id):
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT project_id FROM `Project` WHERE project_id = %s",
+                (project_id,),
+            )
+            if not cur.fetchone():
+                return jsonify({"error": "Project not found"}), 404
+
+            cur.execute(
+                """
+                SELECT programming_language
+                FROM `Project_Language`
+                WHERE project_id = %s
+                ORDER BY programming_language ASC
+                """,
+                (project_id,),
+            )
+            rows = cur.fetchall()
+        return jsonify([r["programming_language"] for r in rows]), 200
+    finally:
+        conn.close()
+
+
+@languages_bp.route("/api/projects/<int:project_id>/languages", methods=["POST"])
+def add_project_language(project_id):
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    data = request.get_json() or {}
+    language = str(data.get("programming_language", "")).strip()
+    if not language or len(language) > 50:
+        return jsonify({"error": "programming_language is required (max 50 chars)"}), 400
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if not _user_owns_project(cur, session["user_id"], project_id):
+                return jsonify({"error": "Only members of this project's team can add languages"}), 403
+
+            cur.execute(
+                "INSERT INTO `Project_Language` (project_id, programming_language) VALUES (%s, %s)",
+                (project_id, language),
+            )
+        conn.commit()
+        return jsonify({
+            "message": "Language added",
+            "project_id": project_id,
+            "programming_language": language,
+        }), 201
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"error": "Language already added to this project"}), 409
+    finally:
+        conn.close()
+
+
+@languages_bp.route("/api/projects/<int:project_id>/languages", methods=["DELETE"])
+def remove_project_language(project_id):
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    data = request.get_json() or {}
+    language = str(data.get("programming_language", "")).strip()
+    if not language:
+        return jsonify({"error": "programming_language is required"}), 400
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if not _user_owns_project(cur, session["user_id"], project_id):
+                return jsonify({"error": "Only members of this project's team can remove languages"}), 403
+
+            cur.execute(
+                "DELETE FROM `Project_Language` WHERE project_id = %s AND programming_language = %s",
+                (project_id, language),
+            )
+            if cur.rowcount == 0:
+                return jsonify({"error": "Language not found on this project"}), 404
+        conn.commit()
+        return jsonify({"message": "Language removed"}), 200
+    finally:
+        conn.close()
+===== faysal\organizer.py =====
+import pymysql
+from flask import Blueprint, request, jsonify, session
+from werkzeug.security import generate_password_hash
+from db import get_db
+
+organizer_bp = Blueprint("organizer", __name__)
+
+
+@organizer_bp.route("/api/organizer/users", methods=["POST"])
+def organizer_create_user():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+    if session.get("role") != "organizer":
+        return jsonify({"error": "Organizer access required"}), 403
+
+    data = request.get_json() or {}
+    full_name = data.get("full_name", "").strip()
+    email = data.get("email", "").strip().lower()
+    password = data.get("password", "")
+    role = data.get("role", "").strip()
+
+    if not full_name or not email or not password:
+        return jsonify({"error": "Full name, email, and password are required"}), 400
+
+    if role not in ("Judge", "Volunteer"):
+        return jsonify({"error": "Organizers can only create Judge or Volunteer accounts"}), 400
+
+    pw_hash = generate_password_hash(password)
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO `User` (full_name, email, password_hash, role) VALUES (%s, %s, %s, %s)",
+                (full_name, email, pw_hash, role),
+            )
+            new_user_id = cur.lastrowid
+
+            if role == "Judge":
+                judge_id = data.get("judge_id", "").strip() or None
+                qualification = data.get("qualification", "").strip() or None
+                cur.execute(
+                    "INSERT INTO `Judge` (user_id, judge_id, qualification) VALUES (%s, %s, %s)",
+                    (new_user_id, judge_id, qualification),
+                )
+            elif role == "Volunteer":
+                volunteer_id = data.get("volunteer_id", "").strip() or None
+                cur.execute(
+                    "INSERT INTO `Volunteer` (user_id, volunteer_id) VALUES (%s, %s)",
+                    (new_user_id, volunteer_id),
+                )
+
+        conn.commit()
+        return jsonify({
+            "message": f"{role} account created",
+            "user_id": new_user_id,
+            "role": role,
+        }), 201
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"error": "Email, judge ID, or volunteer ID already exists"}), 409
+    finally:
+        conn.close()
+===== faysal\projects.py =====
+import pymysql
+from flask import Blueprint, request, jsonify, session
+from db import get_db
+
+projects_bp = Blueprint("projects", __name__)
+
+
+@projects_bp.route("/api/projects", methods=["GET"])
+def get_projects():
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT p.project_id, p.title, p.team_id, t.name AS team_name
+                FROM `Project` p
+                JOIN `Team` t ON p.team_id = t.team_id
+                ORDER BY p.project_id ASC
+                """
+            )
+            rows = cur.fetchall()
+        return jsonify(rows), 200
+    finally:
+        conn.close()
+
+
+@projects_bp.route("/api/projects", methods=["POST"])
+def create_project():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+    if session.get("role") != "participant":
+        return jsonify({"error": "Only Participants can create projects"}), 403
+
+    data = request.get_json() or {}
+    title = data.get("title", "").strip()
+    if not title:
+        return jsonify({"error": "Project title is required"}), 400
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT team_id FROM `Participant` WHERE user_id = %s",
+                (session["user_id"],),
+            )
+            row = cur.fetchone()
+            if not row or not row["team_id"]:
+                return jsonify({"error": "You must create or join a team before creating a project"}), 400
+
+            team_id = row["team_id"]
+            cur.execute(
+                "INSERT INTO `Project` (title, team_id) VALUES (%s, %s)",
+                (title, team_id),
+            )
+            project_id = cur.lastrowid
+        conn.commit()
+        return jsonify({
+            "message": "Project created",
+            "project_id": project_id,
+            "team_id": team_id,
+        }), 201
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"error": "Your team already has a project"}), 409
+    finally:
+        conn.close()
+===== faysal\shifts.py =====
+import pymysql
+from flask import Blueprint, request, jsonify, session
+from db import get_db
+
+shifts_bp = Blueprint("shifts", __name__)
+
+
+def _is_organizer(cur, user_id):
+    cur.execute("SELECT user_id FROM `Organizer` WHERE user_id = %s", (user_id,))
+    return cur.fetchone() is not None
+
+
+def _is_volunteer(cur, user_id):
+    cur.execute("SELECT user_id FROM `Volunteer` WHERE user_id = %s", (user_id,))
+    return cur.fetchone() is not None
+
+
+@shifts_bp.route("/api/shifts", methods=["GET"])
+def get_shifts():
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    vs.shift_id,
+                    vs.capacity,
+                    COUNT(w.volunteer_id) AS assigned_count,
+                    GROUP_CONCAT(u.full_name ORDER BY u.full_name SEPARATOR ', ') AS volunteers
+                FROM `Volunteer_Shift` vs
+                LEFT JOIN `Works` w ON vs.shift_id = w.shift_id
+                LEFT JOIN `User` u ON w.volunteer_id = u.id
+                GROUP BY vs.shift_id, vs.capacity
+                ORDER BY vs.shift_id ASC
+                """
+            )
+            rows = cur.fetchall()
+            for r in rows:
+                r["spots_left"] = max(0, r["capacity"] - r["assigned_count"])
+        return jsonify(rows), 200
+    finally:
+        conn.close()
+
+
+@shifts_bp.route("/api/shifts", methods=["POST"])
+def create_shift():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    data = request.get_json() or {}
+    try:
+        capacity = int(data.get("capacity"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "capacity must be a positive whole number"}), 400
+
+    if capacity <= 0:
+        return jsonify({"error": "capacity must be greater than 0"}), 400
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if not _is_organizer(cur, session["user_id"]):
+                return jsonify({"error": "Only organizers can create shifts"}), 403
+
+            cur.execute("INSERT INTO `Volunteer_Shift` (capacity) VALUES (%s)", (capacity,))
+            shift_id = cur.lastrowid
+        conn.commit()
+        return jsonify({
+            "message": "Shift created",
+            "shift_id": shift_id,
+            "capacity": capacity,
+        }), 201
+    finally:
+        conn.close()
+
+
+@shifts_bp.route("/api/shifts/<int:shift_id>/assign", methods=["POST"])
+def assign_shift(shift_id):
+    """Volunteer joins themselves, or Organizer assigns a specific volunteer_id."""
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    data = request.get_json() or {}
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if _is_organizer(cur, session["user_id"]) and data.get("volunteer_id") is not None:
+                try:
+                    volunteer_id = int(data.get("volunteer_id"))
+                except (TypeError, ValueError):
+                    return jsonify({"error": "Valid volunteer_id is required"}), 400
+            elif _is_volunteer(cur, session["user_id"]):
+                volunteer_id = session["user_id"]
+            else:
+                return jsonify({"error": "Only volunteers can join or organizers can assign shifts"}), 403
+
+            if not _is_volunteer(cur, volunteer_id):
+                return jsonify({"error": "Volunteer not found"}), 404
+
+            cur.execute(
+                "SELECT shift_id, capacity FROM `Volunteer_Shift` WHERE shift_id = %s FOR UPDATE",
+                (shift_id,),
+            )
+            shift = cur.fetchone()
+            if not shift:
+                return jsonify({"error": "Shift not found"}), 404
+
+            cur.execute("SELECT COUNT(*) AS cnt FROM `Works` WHERE shift_id = %s", (shift_id,))
+            if cur.fetchone()["cnt"] >= shift["capacity"]:
+                return jsonify({"error": "Shift is already at full capacity"}), 409
+
+            cur.execute(
+                "INSERT INTO `Works` (shift_id, volunteer_id) VALUES (%s, %s)",
+                (shift_id, volunteer_id),
+            )
+        conn.commit()
+        return jsonify({
+            "message": "Assigned to shift",
+            "shift_id": shift_id,
+            "volunteer_id": volunteer_id,
+        }), 201
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"error": "Volunteer is already assigned to this shift"}), 409
+    finally:
+        conn.close()
+
+
+@shifts_bp.route("/api/shifts/<int:shift_id>/assign", methods=["DELETE"])
+def unassign_shift(shift_id):
+    """Volunteer leaves a shift, or Organizer removes a specific volunteer_id."""
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    data = request.get_json() or {}
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if _is_organizer(cur, session["user_id"]) and data.get("volunteer_id") is not None:
+                try:
+                    volunteer_id = int(data.get("volunteer_id"))
+                except (TypeError, ValueError):
+                    return jsonify({"error": "Valid volunteer_id is required"}), 400
+            elif _is_volunteer(cur, session["user_id"]):
+                volunteer_id = session["user_id"]
+            else:
+                return jsonify({"error": "Only volunteers or organizers can remove shift assignments"}), 403
+
+            cur.execute(
+                "DELETE FROM `Works` WHERE shift_id = %s AND volunteer_id = %s",
+                (shift_id, volunteer_id),
+            )
+            if cur.rowcount == 0:
+                return jsonify({"error": "Assignment not found"}), 404
+        conn.commit()
+        return jsonify({"message": "Removed from shift"}), 200
+    finally:
+        conn.close()
+===== faysal\teams.py =====
+import pymysql
+from flask import Blueprint, request, jsonify, session
+from db import get_db
+
+teams_bp = Blueprint("teams", __name__)
+
+
+@teams_bp.route("/api/teams", methods=["GET"])
+def get_teams():
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT team_id, name FROM `Team` ORDER BY team_id ASC")
+            rows = cur.fetchall()
+        return jsonify(rows), 200
+    finally:
+        conn.close()
+
+
+@teams_bp.route("/api/teams", methods=["POST"])
+def create_team():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+    if session.get("role") != "participant":
+        return jsonify({"error": "Only Participants can create teams"}), 403
+
+    data = request.get_json() or {}
+    name = data.get("name", "").strip()
+    if not name:
+        return jsonify({"error": "Team name is required"}), 400
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT team_id FROM `Participant` WHERE user_id = %s FOR UPDATE",
+                (session["user_id"],),
+            )
+            participant = cur.fetchone()
+            if not participant:
+                return jsonify({"error": "Participant profile not found"}), 404
+            if participant["team_id"] is not None:
+                return jsonify({"error": "You are already in a team"}), 409
+
+            cur.execute("INSERT INTO `Team` (name) VALUES (%s)", (name,))
+            team_id = cur.lastrowid
+
+            cur.execute(
+                "UPDATE `Participant` SET team_id = %s, team_role = 'LEAD' WHERE user_id = %s",
+                (team_id, session["user_id"]),
+            )
+        conn.commit()
+        return jsonify({
+            "message": "Team created",
+            "team_id": team_id,
+            "name": name,
+            "team_role": "LEAD",
+        }), 201
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"error": "Team name already exists"}), 409
+    finally:
+        conn.close()
+
+
+@teams_bp.route("/api/teams/<int:team_id>/join", methods=["POST"])
+def join_team(team_id):
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+    if session.get("role") != "participant":
+        return jsonify({"error": "Only Participants can join teams"}), 403
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT team_id, name FROM `Team` WHERE team_id = %s", (team_id,))
+            team = cur.fetchone()
+            if not team:
+                return jsonify({"error": "Team not found"}), 404
+
+            cur.execute(
+                "SELECT team_id FROM `Participant` WHERE user_id = %s",
+                (session["user_id"],),
+            )
+            participant = cur.fetchone()
+            if not participant:
+                return jsonify({"error": "Participant profile not found"}), 404
+
+            if participant["team_id"] == team_id:
+                return jsonify({
+                    "message": "Already in this team",
+                    "team_id": team["team_id"],
+                    "name": team["name"],
+                }), 200
+
+            cur.execute(
+                "UPDATE `Participant` SET team_id = %s, team_role = 'MEMBER' WHERE user_id = %s",
+                (team_id, session["user_id"]),
+            )
+        conn.commit()
+        return jsonify({
+            "message": "Joined team",
+            "team_id": team["team_id"],
+            "name": team["name"],
+        }), 200
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+===== faysal\venues.py =====
+from datetime import datetime
+import pymysql
+from flask import Blueprint, request, jsonify, session
+from db import get_db
+
+venues_bp = Blueprint("venues", __name__)
+
+
+def _is_organizer(cur, user_id):
+    cur.execute("SELECT user_id FROM `Organizer` WHERE user_id = %s", (user_id,))
+    return cur.fetchone() is not None
+
+
+def _is_volunteer_or_organizer(cur, user_id):
+    cur.execute("SELECT user_id FROM `Volunteer` WHERE user_id = %s", (user_id,))
+    if cur.fetchone():
+        return True
+    return _is_organizer(cur, user_id)
+
+
+def _parse_datetime(raw):
+    text = str(raw or "").strip().replace("T", " ")
+    if len(text) == 16:
+        text += ":00"
+    try:
+        return datetime.strptime(text, "%Y-%m-%d %H:%M:%S").strftime("%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return None
+
+
+# ---------- VENUE AREAS ----------
+@venues_bp.route("/api/venues", methods=["GET"])
+def get_venues():
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT venue_id, name FROM `Venue_Area` ORDER BY name ASC")
+            rows = cur.fetchall()
+        return jsonify(rows), 200
+    finally:
+        conn.close()
+
+
+@venues_bp.route("/api/venues", methods=["POST"])
+def create_venue():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    data = request.get_json() or {}
+    name = str(data.get("name", "")).strip()
+    if not name or len(name) > 120:
+        return jsonify({"error": "Venue name is required (max 120 chars)"}), 400
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if not _is_organizer(cur, session["user_id"]):
+                return jsonify({"error": "Only organizers can create venues"}), 403
+
+            cur.execute("INSERT INTO `Venue_Area` (name) VALUES (%s)", (name,))
+            venue_id = cur.lastrowid
+        conn.commit()
+        return jsonify({"message": "Venue created", "venue_id": venue_id, "name": name}), 201
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"error": "Venue name already exists"}), 409
+    finally:
+        conn.close()
+
+
+# ---------- VENUE BOOKINGS ----------
+@venues_bp.route("/api/bookings", methods=["GET"])
+def get_bookings():
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    b.booking_id,
+                    b.start_at,
+                    b.team_id,
+                    t.name AS team_name,
+                    b.venue_id,
+                    v.name AS venue_name,
+                    b.organizer_id,
+                    u.full_name AS organizer_name
+                FROM `Booking` b
+                JOIN `Team` t ON b.team_id = t.team_id
+                JOIN `Venue_Area` v ON b.venue_id = v.venue_id
+                JOIN `User` u ON b.organizer_id = u.id
+                ORDER BY b.start_at ASC
+                """
+            )
+            rows = cur.fetchall()
+            for r in rows:
+                r["start_at"] = str(r["start_at"])
+        return jsonify(rows), 200
+    finally:
+        conn.close()
+
+
+@venues_bp.route("/api/bookings", methods=["POST"])
+def create_booking():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    data = request.get_json() or {}
+    start_at = _parse_datetime(data.get("start_at"))
+    try:
+        team_id = int(data.get("team_id"))
+        venue_id = int(data.get("venue_id"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Valid team_id and venue_id are required"}), 400
+
+    if not start_at:
+        return jsonify({"error": "start_at must be YYYY-MM-DD HH:MM (or ISO datetime-local)"}), 400
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if not _is_organizer(cur, session["user_id"]):
+                return jsonify({"error": "Only organizers can create bookings"}), 403
+
+            cur.execute("SELECT team_id FROM `Team` WHERE team_id = %s", (team_id,))
+            if not cur.fetchone():
+                return jsonify({"error": "Team not found"}), 404
+
+            cur.execute("SELECT venue_id FROM `Venue_Area` WHERE venue_id = %s", (venue_id,))
+            if not cur.fetchone():
+                return jsonify({"error": "Venue not found"}), 404
+
+            cur.execute(
+                """
+                INSERT INTO `Booking` (start_at, team_id, venue_id, organizer_id)
+                VALUES (%s, %s, %s, %s)
+                """,
+                (start_at, team_id, venue_id, session["user_id"]),
+            )
+            booking_id = cur.lastrowid
+        conn.commit()
+        return jsonify({"message": "Booking created", "booking_id": booking_id}), 201
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"error": "This venue is already booked at that time slot"}), 409
+    finally:
+        conn.close()
+
+
+@venues_bp.route("/api/bookings/<int:booking_id>", methods=["DELETE"])
+def delete_booking(booking_id):
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if not _is_organizer(cur, session["user_id"]):
+                return jsonify({"error": "Only organizers can delete bookings"}), 403
+
+            cur.execute("DELETE FROM `Booking` WHERE booking_id = %s", (booking_id,))
+            if cur.rowcount == 0:
+                return jsonify({"error": "Booking not found"}), 404
+        conn.commit()
+        return jsonify({"message": "Booking deleted"}), 200
+    finally:
+        conn.close()
+
+
+# ---------- VENUE CHECK-IN / CHECK-OUT (OCCUPIES) ----------
+@venues_bp.route("/api/occupies", methods=["GET"])
+def get_occupies():
+    active_only = request.args.get("active") == "1"
+    where = "WHERE o.checkout_time IS NULL " if active_only else ""
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT
+                    o.team_id,
+                    t.name AS team_name,
+                    o.venue_id,
+                    v.name AS venue_name,
+                    o.checkin_time,
+                    o.checkout_time
+                FROM `Occupies` o
+                JOIN `Team` t ON o.team_id = t.team_id
+                JOIN `Venue_Area` v ON o.venue_id = v.venue_id
+                {where}ORDER BY o.checkin_time DESC
+                """
+            )
+            rows = cur.fetchall()
+            for r in rows:
+                r["checkin_time"] = str(r["checkin_time"])
+                r["checkout_time"] = str(r["checkout_time"]) if r["checkout_time"] else None
+        return jsonify(rows), 200
+    finally:
+        conn.close()
+
+
+@venues_bp.route("/api/occupies/checkin", methods=["POST"])
+def checkin_venue():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    data = request.get_json() or {}
+    try:
+        team_id = int(data.get("team_id"))
+        venue_id = int(data.get("venue_id"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Valid team_id and venue_id are required"}), 400
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if not _is_volunteer_or_organizer(cur, session["user_id"]):
+                return jsonify({"error": "Only volunteers or organizers can check in teams"}), 403
+
+            cur.execute("SELECT team_id FROM `Team` WHERE team_id = %s", (team_id,))
+            if not cur.fetchone():
+                return jsonify({"error": "Team not found"}), 404
+
+            cur.execute("SELECT venue_id FROM `Venue_Area` WHERE venue_id = %s", (venue_id,))
+            if not cur.fetchone():
+                return jsonify({"error": "Venue not found"}), 404
+
+            cur.execute(
+                """
+                SELECT checkin_time
+                FROM `Occupies`
+                WHERE team_id = %s AND venue_id = %s AND checkout_time IS NULL
+                LIMIT 1
+                """,
+                (team_id, venue_id),
+            )
+            if cur.fetchone():
+                return jsonify({"error": "Team is already checked into this venue"}), 409
+
+            cur.execute(
+                "INSERT INTO `Occupies` (team_id, venue_id, checkin_time) VALUES (%s, %s, NOW())",
+                (team_id, venue_id),
+            )
+        conn.commit()
+        return jsonify({"message": "Team checked in"}), 201
+    finally:
+        conn.close()
+
+
+@venues_bp.route("/api/occupies/checkout", methods=["POST"])
+def checkout_venue():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    data = request.get_json() or {}
+    try:
+        team_id = int(data.get("team_id"))
+        venue_id = int(data.get("venue_id"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Valid team_id and venue_id are required"}), 400
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if not _is_volunteer_or_organizer(cur, session["user_id"]):
+                return jsonify({"error": "Only volunteers or organizers can check out teams"}), 403
+
+            cur.execute(
+                """
+                UPDATE `Occupies`
+                SET checkout_time = NOW()
+                WHERE team_id = %s AND venue_id = %s AND checkout_time IS NULL
+                """,
+                (team_id, venue_id),
+            )
+            if cur.rowcount == 0:
+                return jsonify({"error": "No active check-in found for this team and venue"}), 404
+        conn.commit()
+        return jsonify({"message": "Team checked out"}), 200
+    finally:
+        conn.close()
+===== faysal\__init__.py =====
+===== shah\award.py =====
+import pymysql
+from flask import Blueprint, request, jsonify, session
+from db import get_db
+
+awards_bp = Blueprint("awards", __name__)
+
+
+def _is_organizer(cur, user_id):
+    cur.execute("SELECT user_id FROM Organizer WHERE user_id = %s", (user_id,))
+    return cur.fetchone() is not None
+
+
+@awards_bp.route("/api/awards", methods=["GET"])
+def get_awards():
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT a.award_id, a.award_name, t.name AS team_name,
+                       GROUP_CONCAT(u.full_name SEPARATOR ', ') AS judges
+                FROM Award a
+                JOIN Team t ON a.team_id = t.team_id
+                LEFT JOIN Award_Judge aj ON a.award_id = aj.award_id
+                LEFT JOIN `User` u ON aj.judge_id = u.id
+                GROUP BY a.award_id, a.award_name, t.name
+                ORDER BY a.award_id
+                """
+            )
+            awards = cur.fetchall()
+        return jsonify(awards), 200
+    finally:
+        conn.close()
+
+
+@awards_bp.route("/api/awards", methods=["POST"])
+def create_award():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    data = request.get_json() or {}
+    award_name = str(data.get("award_name", "")).strip()
+    team_id = data.get("team_id")
+    if not award_name or not team_id:
+        return jsonify({"error": "award_name and team_id are required"}), 400
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if not _is_organizer(cur, session["user_id"]):
+                return jsonify({"error": "Only organizers can declare awards"}), 403
+            cur.execute("SELECT team_id FROM Team WHERE team_id = %s", (team_id,))
+            if not cur.fetchone():
+                return jsonify({"error": "Team not found"}), 404
+            cur.execute(
+                "INSERT INTO Award (award_name, team_id) VALUES (%s, %s)",
+                (award_name, team_id),
+            )
+            award_id = cur.lastrowid
+        conn.commit()
+        return jsonify({"message": "Award declared", "award_id": award_id}), 201
+    finally:
+        conn.close()
+
+
+@awards_bp.route("/api/awards/<int:award_id>/judges", methods=["POST"])
+def assign_award_judge(award_id):
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    data = request.get_json() or {}
+    judge_id = data.get("judge_id")
+    if not judge_id:
+        return jsonify({"error": "judge_id is required"}), 400
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if not _is_organizer(cur, session["user_id"]):
+                return jsonify({"error": "Only organizers can assign judges"}), 403
+            cur.execute("SELECT award_id FROM Award WHERE award_id = %s", (award_id,))
+            if not cur.fetchone():
+                return jsonify({"error": "Award not found"}), 404
+            cur.execute("SELECT user_id FROM Judge WHERE user_id = %s", (judge_id,))
+            if not cur.fetchone():
+                return jsonify({"error": "Judge not found"}), 404
+            cur.execute(
+                "INSERT INTO Award_Judge (award_id, judge_id) VALUES (%s, %s)",
+                (award_id, judge_id),
+            )
+        conn.commit()
+        return jsonify({"message": "Judge assigned to award"}), 201
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"error": "Judge is already assigned to this award"}), 409
+    finally:
+        conn.close()
+
+
+@awards_bp.route("/api/certificates", methods=["GET"])
+def get_certificates():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if _is_organizer(cur, session["user_id"]):
+                cur.execute(
+                    """
+                    SELECT c.certificate_id, c.participant_id, u.full_name
+                    FROM Certificate c
+                    JOIN `User` u ON c.participant_id = u.id
+                    ORDER BY c.certificate_id
+                    """
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT c.certificate_id, c.participant_id, u.full_name
+                    FROM Certificate c
+                    JOIN `User` u ON c.participant_id = u.id
+                    WHERE c.participant_id = %s
+                    """,
+                    (session["user_id"],),
+                )
+            certificates = cur.fetchall()
+        return jsonify(certificates), 200
+    finally:
+        conn.close()
+
+
+@awards_bp.route("/api/certificates", methods=["POST"])
+def issue_certificate():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    data = request.get_json() or {}
+    participant_id = data.get("participant_id")
+    if not participant_id:
+        return jsonify({"error": "participant_id is required"}), 400
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if not _is_organizer(cur, session["user_id"]):
+                return jsonify({"error": "Only organizers can issue certificates"}), 403
+            cur.execute("SELECT user_id FROM Participant WHERE user_id = %s", (participant_id,))
+            if not cur.fetchone():
+                return jsonify({"error": "Participant not found"}), 404
+            cur.execute(
+                "INSERT INTO Certificate (participant_id) VALUES (%s)",
+                (participant_id,),
+            )
+            certificate_id = cur.lastrowid
+        conn.commit()
+        return jsonify({"message": "Certificate issued", "certificate_id": certificate_id}), 201
+    finally:
+        conn.close()
+===== shah\budget.py =====
+import pymysql
+from flask import Blueprint, request, jsonify, session
+from db import get_db
+
+budget_bp = Blueprint("budget", __name__)
+
+
+def _is_organizer(cur, user_id):
+    cur.execute("SELECT user_id FROM Organizer WHERE user_id = %s", (user_id,))
+    return cur.fetchone() is not None
+
+
+@budget_bp.route("/api/sponsors", methods=["GET"])
+def get_sponsors():
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT s.sponsor_id, s.name,
+                       COALESCE(SUM(c.amount), 0) AS total_contributed
+                FROM Sponsor s
+                LEFT JOIN Contribution c ON s.sponsor_id = c.sponsor_id
+                GROUP BY s.sponsor_id, s.name
+                ORDER BY s.name
+                """
+            )
+            sponsors = cur.fetchall()
+        for s in sponsors:
+            s["total_contributed"] = float(s["total_contributed"])
+        return jsonify(sponsors), 200
+    finally:
+        conn.close()
+
+
+@budget_bp.route("/api/sponsors", methods=["POST"])
+def add_sponsor():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    data = request.get_json() or {}
+    name = str(data.get("name", "")).strip()
+    if not name:
+        return jsonify({"error": "Sponsor name is required"}), 400
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if not _is_organizer(cur, session["user_id"]):
+                return jsonify({"error": "Only organizers can add sponsors"}), 403
+            cur.execute(
+                "INSERT INTO Sponsor (name, organizer_id) VALUES (%s, %s)",
+                (name, session["user_id"]),
+            )
+            sponsor_id = cur.lastrowid
+        conn.commit()
+        return jsonify({"message": "Sponsor added", "sponsor_id": sponsor_id}), 201
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"error": "Sponsor already exists"}), 409
+    finally:
+        conn.close()
+
+
+@budget_bp.route("/api/contributions", methods=["POST"])
+def add_contribution():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    data = request.get_json() or {}
+    sponsor_id = data.get("sponsor_id")
+    try:
+        amount = float(data.get("amount", 0))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Valid amount is required"}), 400
+
+    if not sponsor_id or amount <= 0:
+        return jsonify({"error": "sponsor_id and positive amount are required"}), 400
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if not _is_organizer(cur, session["user_id"]):
+                return jsonify({"error": "Only organizers can record contributions"}), 403
+            cur.execute("SELECT sponsor_id FROM Sponsor WHERE sponsor_id = %s", (sponsor_id,))
+            if not cur.fetchone():
+                return jsonify({"error": "Sponsor not found"}), 404
+            cur.execute(
+                "INSERT INTO Contribution (amount, sponsor_id) VALUES (%s, %s)",
+                (amount, sponsor_id),
+            )
+            contribution_id = cur.lastrowid
+        conn.commit()
+        return jsonify({"message": "Contribution recorded", "contribution_id": contribution_id}), 201
+    finally:
+        conn.close()
+
+
+@budget_bp.route("/api/expenses", methods=["POST"])
+def add_expense():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    data = request.get_json() or {}
+    try:
+        amount = float(data.get("amount", 0))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Valid amount is required"}), 400
+
+    if amount <= 0:
+        return jsonify({"error": "Amount must be greater than 0"}), 400
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if not _is_organizer(cur, session["user_id"]):
+                return jsonify({"error": "Only organizers can record expenses"}), 403
+            cur.execute(
+                "INSERT INTO Expense (amount, organizer_id) VALUES (%s, %s)",
+                (amount, session["user_id"]),
+            )
+            expense_id = cur.lastrowid
+        conn.commit()
+        return jsonify({"message": "Expense recorded", "expense_id": expense_id}), 201
+    finally:
+        conn.close()
+
+
+@budget_bp.route("/api/budget", methods=["GET"])
+def get_budget():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            if not _is_organizer(cur, session["user_id"]):
+                return jsonify({"error": "Only organizers can view the budget"}), 403
+            cur.execute("SELECT COALESCE(SUM(amount), 0) AS total FROM Contribution")
+            total_contributions = float(cur.fetchone()["total"])
+            cur.execute("SELECT COALESCE(SUM(amount), 0) AS total FROM Expense")
+            total_expenses = float(cur.fetchone()["total"])
+            cur.execute("SELECT expense_id, amount, organizer_id FROM Expense ORDER BY expense_id")
+            expenses = cur.fetchall()
+        for e in expenses:
+            e["amount"] = float(e["amount"])
+        return jsonify({
+            "total_contributions": total_contributions,
+            "total_expenses": total_expenses,
+            "balance": round(total_contributions - total_expenses, 2),
+            "expenses": expenses,
+        }), 200
+    finally:
+        conn.close()
+===== shah\judging.py =====
+from flask import Blueprint, request, jsonify, session
+from db import get_db
+
+judging_bp = Blueprint("judging", __name__)
+
+
+@judging_bp.route("/api/submissions", methods=["GET"])
+def get_submissions():
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT sb.submission_id, sb.repo_url, pr.title AS project_title,
+                       t.name AS team_name, COUNT(sc.judge_id) AS judge_count,
+                       ROUND(AVG(sc.score), 2) AS avg_score
+                FROM Submission sb
+                JOIN Project pr ON sb.project_id = pr.project_id
+                JOIN Team t ON pr.team_id = t.team_id
+                LEFT JOIN Score sc ON sb.submission_id = sc.submission_id
+                GROUP BY sb.submission_id, sb.repo_url, pr.title, t.name
+                ORDER BY sb.submission_id
+                """
+            )
+            submissions = cur.fetchall()
+        for sb in submissions:
+            sb["avg_score"] = float(sb["avg_score"]) if sb["avg_score"] is not None else None
+        return jsonify(submissions), 200
+    finally:
+        conn.close()
+
+
+@judging_bp.route("/api/submissions", methods=["POST"])
+def create_submission():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    data = request.get_json() or {}
+    repo_url = str(data.get("repo_url", "")).strip()
+    if not repo_url:
+        return jsonify({"error": "repo_url is required"}), 400
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT team_id FROM Participant WHERE user_id = %s", (session["user_id"],))
+            participant = cur.fetchone()
+            if not participant or participant["team_id"] is None:
+                return jsonify({"error": "You must be in a team to submit"}), 403
+
+            cur.execute("SELECT project_id FROM Project WHERE team_id = %s", (participant["team_id"],))
+            project = cur.fetchone()
+            if not project:
+                return jsonify({"error": "Create a project before submitting"}), 404
+
+            cur.execute(
+                "INSERT INTO Submission (repo_url, project_id) VALUES (%s, %s)",
+                (repo_url, project["project_id"]),
+            )
+            submission_id = cur.lastrowid
+        conn.commit()
+        return jsonify({"message": "Submission created", "submission_id": submission_id}), 201
+    finally:
+        conn.close()
+
+
+@judging_bp.route("/api/submissions/<int:submission_id>/score", methods=["POST"])
+def score_submission(submission_id):
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+
+    data = request.get_json() or {}
+    try:
+        score = float(data.get("score"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Valid numeric score is required"}), 400
+
+    if not (0 <= score <= 100):
+        return jsonify({"error": "Score must be between 0 and 100"}), 400
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT user_id FROM Judge WHERE user_id = %s", (session["user_id"],))
+            if not cur.fetchone():
+                return jsonify({"error": "Only judges can score submissions"}), 403
+
+            cur.execute("SELECT submission_id FROM Submission WHERE submission_id = %s", (submission_id,))
+            if not cur.fetchone():
+                return jsonify({"error": "Submission not found"}), 404
+
+            cur.execute(
+                """
+                INSERT INTO Score (judge_id, submission_id, score)
+                VALUES (%s, %s, %s)
+                ON DUPLICATE KEY UPDATE score = VALUES(score)
+                """,
+                (session["user_id"], submission_id, score),
+            )
+        conn.commit()
+        return jsonify({"message": "Score saved", "submission_id": submission_id, "score": score}), 200
+    finally:
+        conn.close()
+
+
+@judging_bp.route("/api/leaderboard", methods=["GET"])
+def get_leaderboard():
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT t.team_id, t.name AS team_name, pr.title AS project_title,
+                       sb.submission_id, COUNT(sc.judge_id) AS judge_count,
+                       ROUND(AVG(sc.score), 2) AS avg_score
+                FROM Submission sb
+                JOIN Project pr ON sb.project_id = pr.project_id
+                JOIN Team t ON pr.team_id = t.team_id
+                LEFT JOIN Score sc ON sb.submission_id = sc.submission_id
+                GROUP BY t.team_id, t.name, pr.title, sb.submission_id
+                ORDER BY AVG(sc.score) IS NULL, avg_score DESC
+                """
+            )
+            rows = cur.fetchall()
+        for r in rows:
+            r["avg_score"] = float(r["avg_score"]) if r["avg_score"] is not None else None
+        return jsonify(rows), 200
+    finally:
+        conn.close()
+===== shah\__init__.py =====
+===== nidhi\__init__.py =====
+===== nidhi\controllers\borrows_controller.py =====
+from flask import flash, redirect, render_template, request, session, url_for
+
+from queries import (
+    approve_borrow_request,
+    cancel_borrow_request,
+    checkin_inventory_item,
+    list_borrows,
+    list_inventory_items,
+    list_sessions,
+    reject_borrow_request,
+    request_borrow_item,
+)
+from controllers.common import organizer_required, participant_required, validate_csrf
+
+
+def register_routes(app):
+    @app.route("/inventory/portal")
+    @participant_required
+    def inventory_portal():
+        selected_session_raw = request.args.get("session_id", "").strip()
+        selected_event = None
+        event_items = []
+        attending_events = []
+        my_borrows = []
+        borrows_by_item = {}
+        try:
+            all_events = list_sessions(participant_id=session["user_id"])
+            attending_events = [e for e in all_events if e["is_attending"]]
+            my_borrows = list_borrows(participant_id=session["user_id"])
+            borrows_by_item = {b["item_id"]: b for b in my_borrows}
+
+            if selected_session_raw.isdigit():
+                sid = int(selected_session_raw)
+                selected_event = next((e for e in attending_events if e["session_id"] == sid), None)
+                if not selected_event:
+                    flash("You can only view event inventory for events you are attending.", "warning")
+            elif attending_events:
+                selected_event = attending_events[0]
+
+            if selected_event:
+                event_items = list_inventory_items(organizer_id=selected_event["organizer_id"])
+        except Exception as exc:
+            flash(f"Could not load inventory portal: {exc}", "danger")
+
+        summary = {
+            "Events Attending": len(attending_events),
+            "Pending Requests": sum(1 for b in my_borrows if b["status"] == "PENDING"),
+            "Currently Borrowed": sum(1 for b in my_borrows if b["status"] == "APPROVED"),
+            "Returned": sum(1 for b in my_borrows if b["status"] == "RETURNED"),
+        }
+        return render_template(
+            "inventory_portal.html",
+            attending_events=attending_events,
+            selected_event=selected_event,
+            event_items=event_items,
+            my_borrows=my_borrows,
+            borrows_by_item=borrows_by_item,
+            summary=summary,
+        )
+
+    @app.route("/inventory/request", methods=["POST"])
+    @participant_required
+    def inventory_request():
+        if not validate_csrf():
+            flash("Invalid or expired form token. Please try again.", "danger")
+            return redirect(url_for("inventory_portal"))
+
+        session_raw = request.form.get("session_id", "").strip()
+        item_raw = request.form.get("item_id", "").strip()
+        qty_raw = request.form.get("quantity", "").strip()
+
+        if not session_raw.isdigit() or not item_raw.isdigit():
+            flash("Invalid borrow request.", "warning")
+            return redirect(url_for("inventory_portal"))
+
+        try:
+            qty = int(qty_raw)
+        except ValueError:
+            flash("Quantity must be a whole number of at least 1.", "warning")
+            return redirect(url_for("inventory_portal", session_id=session_raw))
+
+        try:
+            result = request_borrow_item(
+                participant_id=session["user_id"],
+                session_id=int(session_raw),
+                item_id=int(item_raw),
+                quantity=qty,
+            )
+        except (PermissionError, ValueError) as exc:
+            flash(str(exc), "warning")
+            return redirect(url_for("inventory_portal", session_id=session_raw))
+        except Exception as exc:
+            flash(f"Database error: {exc}", "danger")
+            return redirect(url_for("inventory_portal", session_id=session_raw))
+
+        flash(
+            f"Requested {result['quantity']}x '{result['item_name']}' (#{result['item_id']}) "
+            f"for event '{result['event_title']}'. Waiting for organizer approval.",
+            "success",
+        )
+        return redirect(url_for("inventory_portal", session_id=session_raw))
+
+    @app.route("/inventory/request/cancel", methods=["POST"])
+    @participant_required
+    def inventory_request_cancel():
+        if not validate_csrf():
+            flash("Invalid or expired form token. Please try again.", "danger")
+            return redirect(url_for("inventory_portal"))
+
+        item_raw = request.form.get("item_id", "").strip()
+        session_raw = request.form.get("session_id", "").strip()
+        if not item_raw.isdigit():
+            flash("Invalid cancel request.", "warning")
+            return redirect(url_for("inventory_portal"))
+
+        try:
+            cancelled = cancel_borrow_request(session["user_id"], int(item_raw))
+        except Exception as exc:
+            flash(f"Database error: {exc}", "danger")
+            return redirect(url_for("inventory_portal", session_id=session_raw or None))
+
+        if cancelled:
+            flash(f"Cancelled your pending borrow request for item #{item_raw}.", "success")
+        else:
+            flash("Pending request was not found.", "warning")
+        return redirect(url_for("inventory_portal", session_id=session_raw or None))
+
+    @app.route("/inventory/borrows")
+    @organizer_required
+    def inventory_borrows():
+        search = request.args.get("q", "").strip()
+        my_items = []
+        all_my_borrows = []
+        pending_requests = []
+        approved_borrows = []
+        history_borrows = []
+        try:
+            my_items = list_inventory_items(organizer_id=session["user_id"])
+            all_my_borrows = list_borrows(organizer_id=session["user_id"])
+            filtered = (
+                list_borrows(organizer_id=session["user_id"], search=search) if search else all_my_borrows
+            )
+            pending_requests = [b for b in filtered if b["status"] == "PENDING"]
+            approved_borrows = [b for b in filtered if b["status"] == "APPROVED"]
+            history_borrows = [b for b in filtered if b["status"] in ("REJECTED", "RETURNED")]
+        except Exception as exc:
+            flash(f"Could not load borrow requests: {exc}", "danger")
+
+        summary = {
+            "Pending Requests": sum(1 for b in all_my_borrows if b["status"] == "PENDING"),
+            "Active Borrows": sum(1 for b in all_my_borrows if b["status"] == "APPROVED"),
+            "Participants Borrowing": len(
+                {b["participant_id"] for b in all_my_borrows if b["status"] == "APPROVED"}
+            ),
+            "Your Available Items": sum(1 for i in my_items if i["quantity_available"] > 0),
+        }
+        return render_template(
+            "borrows.html",
+            pending_requests=pending_requests,
+            approved_borrows=approved_borrows,
+            history_borrows=history_borrows,
+            summary=summary,
+            search=search,
+        )
+
+    @app.route("/inventory/borrows/approve", methods=["POST"])
+    @organizer_required
+    def inventory_borrow_approve():
+        if not validate_csrf():
+            flash("Invalid or expired form token. Please try again.", "danger")
+            return redirect(url_for("inventory_borrows"))
+
+        participant_raw = request.form.get("participant_id", "").strip()
+        item_raw = request.form.get("item_id", "").strip()
+        if not participant_raw.isdigit() or not item_raw.isdigit():
+            flash("Invalid approval request.", "warning")
+            return redirect(url_for("inventory_borrows"))
+
+        try:
+            result = approve_borrow_request(
+                participant_id=int(participant_raw),
+                item_id=int(item_raw),
+                organizer_id=session["user_id"],
+            )
+        except (PermissionError, ValueError) as exc:
+            flash(str(exc), "warning")
+            return redirect(url_for("inventory_borrows", q=request.args.get("q", "")))
+        except Exception as exc:
+            flash(f"Database error: {exc}", "danger")
+            return redirect(url_for("inventory_borrows", q=request.args.get("q", "")))
+
+        flash(
+            f"Approved {result['quantity']}x '{result['item_name']}' (#{result['item_id']}) for "
+            f"{result['participant_name']} (#{result['participant_id']}). "
+            f"Remaining qty: {result['quantity_available']}.",
+            "success",
+        )
+        return redirect(url_for("inventory_borrows", q=request.args.get("q", "")))
+
+    @app.route("/inventory/borrows/reject", methods=["POST"])
+    @organizer_required
+    def inventory_borrow_reject():
+        if not validate_csrf():
+            flash("Invalid or expired form token. Please try again.", "danger")
+            return redirect(url_for("inventory_borrows"))
+
+        participant_raw = request.form.get("participant_id", "").strip()
+        item_raw = request.form.get("item_id", "").strip()
+        if not participant_raw.isdigit() or not item_raw.isdigit():
+            flash("Invalid reject request.", "warning")
+            return redirect(url_for("inventory_borrows"))
+
+        try:
+            result = reject_borrow_request(
+                participant_id=int(participant_raw),
+                item_id=int(item_raw),
+                organizer_id=session["user_id"],
+            )
+        except PermissionError as exc:
+            flash(str(exc), "warning")
+            return redirect(url_for("inventory_borrows", q=request.args.get("q", "")))
+        except Exception as exc:
+            flash(f"Database error: {exc}", "danger")
+            return redirect(url_for("inventory_borrows", q=request.args.get("q", "")))
+
+        if result:
+            flash(
+                f"Rejected borrow request for {result['quantity']}x '{result['item_name']}' "
+                f"(#{result['item_id']}) from {result['participant_name']}.",
+                "success",
+            )
+        else:
+            flash("Pending borrow request was not found.", "warning")
+        return redirect(url_for("inventory_borrows", q=request.args.get("q", "")))
+
+    @app.route("/inventory/borrows/checkin", methods=["POST"])
+    @organizer_required
+    def inventory_checkin():
+        if not validate_csrf():
+            flash("Invalid or expired form token. Please try again.", "danger")
+            return redirect(url_for("inventory_borrows"))
+
+        participant_raw = request.form.get("participant_id", "").strip()
+        item_raw = request.form.get("item_id", "").strip()
+
+        if not participant_raw.isdigit() or not item_raw.isdigit():
+            flash("Invalid check-in request.", "warning")
+            return redirect(url_for("inventory_borrows"))
+
+        try:
+            result = checkin_inventory_item(
+                participant_id=int(participant_raw),
+                item_id=int(item_raw),
+                organizer_id=session["user_id"],
+            )
+        except PermissionError as exc:
+            flash(str(exc), "warning")
+            return redirect(url_for("inventory_borrows", q=request.args.get("q", "")))
+        except Exception as exc:
+            flash(f"Database error: {exc}", "danger")
+            return redirect(url_for("inventory_borrows", q=request.args.get("q", "")))
+
+        if result:
+            flash(
+                f"Checked in {result['quantity']}x '{result['item_name']}' (#{result['item_id']}) from "
+                f"{result['participant_name']} (#{result['participant_id']}). "
+                f"Available qty: {result['quantity_available']}.",
+                "success",
+            )
+        else:
+            flash("Active approved borrow record was not found.", "warning")
+        return redirect(url_for("inventory_borrows", q=request.args.get("q", "")))
+===== nidhi\controllers\common.py =====
+import secrets
+from functools import wraps
+from flask import flash, redirect, request, session, url_for
+
+# Five Hackathon Management Platform roles (mapped to schema.sql tables)
+ROLES = {
+    "participant": {
+        "slug": "participant",
+        "title": "Participant",
+        "icon": "fa-user-graduate",
+        "id_placeholder": "6-digit User ID",
+        "description": "Register for events, join teams, submit projects, and attend sessions.",
+        "allow_signup": True,
+        "actions": [
+            {"icon": "fa-users", "title": "My Team", "detail": "View and manage your Team membership."},
+            {"icon": "fa-upload", "title": "Submissions", "detail": "Submit repository URLs for your team Project."},
+            {"icon": "fa-calendar-days", "title": "Events & Sessions", "detail": "Browse hackathon events and register to attend.", "endpoint": "events"},
+            {"icon": "fa-boxes-stacked", "title": "Borrow Hardware", "detail": "View and request hardware items for events you are attending.", "endpoint": "inventory_portal"},
+        ],
+    },
+    "organizer": {
+        "slug": "organizer",
+        "title": "Organizer",
+        "icon": "fa-calendar-check",
+        "id_placeholder": "6-digit Organizer ID",
+        "description": "Manage venue bookings, sessions, inventory, expenses, and sponsors.",
+        "allow_signup": False,
+        "actions": [
+            {"icon": "fa-calendar-plus", "title": "Manage My Events", "detail": "Create, edit, and delete only the events you created.", "endpoint": "events_manage"},
+            {"icon": "fa-calendar-days", "title": "All Events List", "detail": "Browse all events and sessions with venue, date, and sponsor details.", "endpoint": "events"},
+            {"icon": "fa-boxes-stacked", "title": "Hardware Inventory", "detail": "Track shared hardware name, quantity available, and unique item ID.", "endpoint": "inventory"},
+            {"icon": "fa-right-left", "title": "Borrow Requests", "detail": "Accept or reject participant borrow requests and check returned items back in.", "endpoint": "inventory_borrows"},
+            {"icon": "fa-hand-holding-dollar", "title": "Finance", "detail": "Manage Expenses, Sponsors, and Contributions."},
+        ],
+    },
+    "volunteer": {
+        "slug": "volunteer",
+        "title": "Volunteer",
+        "icon": "fa-hands-helping",
+        "id_placeholder": "Volunteer ID (e.g. VOL-0001)",
+        "description": "View assigned shifts, check in teams, and report incidents.",
+        "allow_signup": True,
+        "actions": [
+            {"icon": "fa-clock", "title": "My Shifts", "detail": "View Volunteer_Shift assignments via Works."},
+            {"icon": "fa-qrcode", "title": "Venue Check-In", "detail": "Track team Occupies check-in and check-out times."},
+            {"icon": "fa-triangle-exclamation", "title": "Incidents", "detail": "Report and escalate on-site Incidents."},
+        ],
+    },
+    "judge": {
+        "slug": "judge",
+        "title": "Judge",
+        "icon": "fa-gavel",
+        "id_placeholder": "6-digit Judge ID",
+        "description": "Evaluate project submissions, assign scores, and decide awards.",
+        "allow_signup": False,
+        "actions": [
+            {"icon": "fa-folder-open", "title": "Submissions", "detail": "Review team Project repo URLs and languages."},
+            {"icon": "fa-star", "title": "Scores", "detail": "Submit Scores (0â€“100) for assigned submissions."},
+            {"icon": "fa-trophy", "title": "Awards", "detail": "Collaborate on Award_Judge decisions."},
+        ],
+    },
+    "admin": {
+        "slug": "admin",
+        "title": "Admin",
+        "icon": "fa-user-shield",
+        "id_placeholder": "6-digit Admin ID",
+        "description": "Oversee users, teams, projects, incidents, and platform settings.",
+        "allow_signup": False,
+        "actions": [
+            {"icon": "fa-users-gear", "title": "User Oversight", "detail": "Manage User accounts across all five roles."},
+            {"icon": "fa-diagram-project", "title": "Teams & Projects", "detail": "Monitor Team rosters and Project submissions."},
+            {"icon": "fa-shield-halved", "title": "Incidents", "detail": "Review reported Incident severities across the event."},
+        ],
+    },
+}
+
+
+def get_csrf_token() -> str:
+    if "_csrf_token" not in session:
+        session["_csrf_token"] = secrets.token_urlsafe(32)
+    return session["_csrf_token"]
+
+
+def validate_csrf() -> bool:
+    submitted_token = request.form.get("csrf_token", "")
+    return bool(submitted_token) and secrets.compare_digest(
+        submitted_token, session.get("_csrf_token", "")
+    )
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not session.get("user_id") or session.get("role") not in ROLES:
+            flash("Please log in to view the homepage.", "danger")
+            return redirect(url_for("login"))
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+def organizer_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not session.get("user_id") or session.get("role") not in ROLES:
+            flash("Please log in to access the hardware tracker.", "danger")
+            return redirect(url_for("login", role="organizer"))
+        if session.get("role") != "organizer":
+            flash("Only organizers can manage the hardware inventory tracker.", "warning")
+            return redirect(url_for("home"))
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+def events_access_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not session.get("user_id") or session.get("role") not in ROLES:
+            flash("Please log in to view events.", "danger")
+            return redirect(url_for("login"))
+        if session.get("role") not in ("participant", "organizer"):
+            flash("Only participants and organizers can browse events.", "warning")
+            return redirect(url_for("home"))
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+def participant_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not session.get("user_id") or session.get("role") not in ROLES:
+            flash("Please log in as a participant.", "danger")
+            return redirect(url_for("login", role="participant"))
+        if session.get("role") != "participant":
+            flash("Only participants can register to attend events.", "warning")
+            return redirect(url_for("events"))
+        return view(*args, **kwargs)
+
+    return wrapped
+===== nidhi\controllers\events_controller.py =====
+from flask import flash, redirect, render_template, request, session, url_for
+
+from queries import (
+    attend_session,
+    create_session,
+    delete_session,
+    leave_session,
+    list_sessions,
+    list_sponsors,
+    list_venues,
+    update_session,
+)
+from controllers.common import (
+    events_access_required,
+    organizer_required,
+    participant_required,
+    validate_csrf,
+)
+
+
+def _parse_optional_int(raw: str, label: str):
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    if not cleaned.isdigit():
+        raise ValueError(f"Invalid {label} selection.")
+    return int(cleaned)
+
+
+def register_routes(app):
+    @app.route("/events")
+    @events_access_required
+    def events():
+        role = session["role"]
+        search = request.args.get("q", "").strip()
+        all_events = []
+        event_list = []
+        participant_id = session["user_id"] if role == "participant" else None
+        try:
+            all_events = list_sessions(participant_id=participant_id)
+            event_list = list_sessions(search=search, participant_id=participant_id) if search else all_events
+        except Exception as exc:
+            flash(f"Could not load events: {exc}", "danger")
+
+        scheduled_cnt = sum(1 for e in all_events if e["start_at_str"])
+        tba_cnt = len(all_events) - scheduled_cnt
+        if role == "organizer":
+            summary = {
+                "Total Events": len(all_events),
+                "Your Events": sum(1 for e in all_events if e["organizer_id"] == session["user_id"]),
+                "Scheduled": scheduled_cnt,
+                "TBA Date": tba_cnt,
+            }
+        else:
+            summary = {
+                "Total Events": len(all_events),
+                "Attending": sum(1 for e in all_events if e["is_attending"]),
+                "Scheduled": scheduled_cnt,
+                "TBA Date": tba_cnt,
+            }
+
+        return render_template(
+            "events.html",
+            events=event_list,
+            summary=summary,
+            search=search,
+            is_organizer=(role == "organizer"),
+            is_participant=(role == "participant"),
+            current_user_id=session["user_id"],
+        )
+
+    @app.route("/events/manage")
+    @organizer_required
+    def events_manage():
+        search = request.args.get("q", "").strip()
+        my_events = []
+        event_list = []
+        venues = []
+        sponsors = []
+        try:
+            my_events = list_sessions(organizer_id=session["user_id"])
+            event_list = (
+                list_sessions(search=search, organizer_id=session["user_id"]) if search else my_events
+            )
+            venues = list_venues()
+            sponsors = list_sponsors()
+        except Exception as exc:
+            flash(f"Could not load your events: {exc}", "danger")
+
+        scheduled_cnt = sum(1 for e in my_events if e["start_at_str"])
+        summary = {
+            "Your Events": len(my_events),
+            "Scheduled": scheduled_cnt,
+            "TBA Date": len(my_events) - scheduled_cnt,
+            "Total Attendees": sum(e["attendee_count"] for e in my_events),
+        }
+
+        return render_template(
+            "events_manage.html",
+            events=event_list,
+            summary=summary,
+            search=search,
+            venues=venues,
+            sponsors=sponsors,
+        )
+
+    @app.route("/events/create", methods=["POST"])
+    @organizer_required
+    def event_create():
+        if not validate_csrf():
+            flash("Invalid or expired form token. Please try again.", "danger")
+            return redirect(url_for("events_manage"))
+
+        try:
+            venue_id = _parse_optional_int(request.form.get("venue_id", ""), "venue")
+            sponsor_id = _parse_optional_int(request.form.get("sponsor_id", ""), "sponsor")
+            created = create_session(
+                title=request.form.get("title", ""),
+                organizer_id=session["user_id"],
+                start_at=request.form.get("start_at", ""),
+                venue_id=venue_id,
+                new_venue_name=request.form.get("new_venue_name", ""),
+                sponsor_id=sponsor_id,
+                new_sponsor_name=request.form.get("new_sponsor_name", ""),
+            )
+        except ValueError as exc:
+            flash(str(exc), "warning")
+            return redirect(url_for("events_manage"))
+        except Exception as exc:
+            flash(f"Database error: {exc}", "danger")
+            return redirect(url_for("events_manage"))
+
+        flash(f"Created event '{created['title']}' (#{created['session_id']}).", "success")
+        return redirect(url_for("events_manage"))
+
+    @app.route("/events/<int:session_id>/edit", methods=["POST"])
+    @organizer_required
+    def event_edit(session_id: int):
+        if not validate_csrf():
+            flash("Invalid or expired form token. Please try again.", "danger")
+            return redirect(url_for("events_manage"))
+
+        try:
+            venue_id = _parse_optional_int(request.form.get("venue_id", ""), "venue")
+            sponsor_id = _parse_optional_int(request.form.get("sponsor_id", ""), "sponsor")
+            updated = update_session(
+                session_id=session_id,
+                organizer_id=session["user_id"],
+                title=request.form.get("title", ""),
+                start_at=request.form.get("start_at", ""),
+                venue_id=venue_id,
+                new_venue_name=request.form.get("new_venue_name", ""),
+                sponsor_id=sponsor_id,
+                new_sponsor_name=request.form.get("new_sponsor_name", ""),
+            )
+        except (PermissionError, ValueError) as exc:
+            flash(str(exc), "warning")
+            return redirect(url_for("events_manage", q=request.args.get("q", "")))
+        except Exception as exc:
+            flash(f"Database error: {exc}", "danger")
+            return redirect(url_for("events_manage", q=request.args.get("q", "")))
+
+        if updated:
+            flash(f"Updated event #{session_id}.", "success")
+        else:
+            flash(f"Event #{session_id} was not found.", "warning")
+        return redirect(url_for("events_manage", q=request.args.get("q", "")))
+
+    @app.route("/events/<int:session_id>/delete", methods=["POST"])
+    @organizer_required
+    def event_delete(session_id: int):
+        if not validate_csrf():
+            flash("Invalid or expired form token. Please try again.", "danger")
+            return redirect(url_for("events_manage"))
+
+        try:
+            deleted = delete_session(session_id=session_id, organizer_id=session["user_id"])
+        except PermissionError as exc:
+            flash(str(exc), "warning")
+            return redirect(url_for("events_manage", q=request.args.get("q", "")))
+        except Exception as exc:
+            flash(f"Database error: {exc}", "danger")
+            return redirect(url_for("events_manage", q=request.args.get("q", "")))
+
+        if deleted:
+            flash(f"Deleted event #{session_id}.", "success")
+        else:
+            flash(f"Event #{session_id} was not found.", "warning")
+        return redirect(url_for("events_manage", q=request.args.get("q", "")))
+
+    @app.route("/events/<int:session_id>/attend", methods=["POST"])
+    @participant_required
+    def event_attend(session_id: int):
+        if not validate_csrf():
+            flash("Invalid or expired form token. Please try again.", "danger")
+            return redirect(url_for("events"))
+
+        try:
+            attend_session(participant_id=session["user_id"], session_id=session_id)
+        except ValueError as exc:
+            flash(str(exc), "warning")
+            return redirect(url_for("events", q=request.args.get("q", "")))
+        except Exception as exc:
+            flash(f"Database error: {exc}", "danger")
+            return redirect(url_for("events", q=request.args.get("q", "")))
+
+        flash(f"You are now attending event #{session_id}.", "success")
+        return redirect(url_for("events", q=request.args.get("q", "")))
+
+    @app.route("/events/<int:session_id>/leave", methods=["POST"])
+    @participant_required
+    def event_leave(session_id: int):
+        if not validate_csrf():
+            flash("Invalid or expired form token. Please try again.", "danger")
+            return redirect(url_for("events"))
+
+        try:
+            removed = leave_session(participant_id=session["user_id"], session_id=session_id)
+        except Exception as exc:
+            flash(f"Database error: {exc}", "danger")
+            return redirect(url_for("events", q=request.args.get("q", "")))
+
+        if removed:
+            flash(f"Removed your registration for event #{session_id}.", "success")
+        else:
+            flash("You were not registered for that event.", "warning")
+        return redirect(url_for("events", q=request.args.get("q", "")))
+===== nidhi\controllers\home_controller.py =====
+from flask import flash, render_template, session
+
+from queries import get_role_view
+from controllers.common import ROLES, login_required
+
+
+def register_routes(app):
+    @app.route("/home")
+    @login_required
+    def home():
+        role = session["role"]
+        role_info = ROLES[role]
+        view_data = {"summary": {}, "sections": []}
+        try:
+            view_data = get_role_view(role, session["user_id"])
+        except Exception as exc:
+            flash(f"Could not load homepage data: {exc}", "warning")
+
+        return render_template(
+            "home.html",
+            role_info=role_info,
+            user_id=session["user_id"],
+            email=session.get("email", ""),
+            full_name=session.get("full_name", ""),
+            role_code=session.get("role_code"),
+            summary=view_data["summary"],
+            sections=view_data["sections"],
+        )
+===== nidhi\controllers\inventory_controller.py =====
+from flask import flash, redirect, render_template, request, session, url_for
+
+from queries import (
+    create_inventory_item,
+    delete_inventory_item,
+    get_inventory_item,
+    list_inventory_items,
+    update_inventory_item,
+)
+from controllers.common import organizer_required, validate_csrf
+
+
+def register_routes(app):
+    @app.route("/inventory")
+    @organizer_required
+    def inventory():
+        search = request.args.get("q", "").strip()
+        my_items = []
+        items = []
+        try:
+            my_items = list_inventory_items(organizer_id=session["user_id"])
+            items = list_inventory_items(search, organizer_id=session["user_id"]) if search else my_items
+        except Exception as exc:
+            flash(f"Could not load hardware inventory: {exc}", "danger")
+
+        summary = {
+            "Your Items": len(my_items),
+            "Your Total Units": sum(i["quantity_available"] for i in my_items),
+            "Low Stock (â‰¤ 5)": sum(1 for i in my_items if 0 < i["quantity_available"] <= 5),
+            "Out of Stock": sum(1 for i in my_items if i["quantity_available"] == 0),
+        }
+        return render_template(
+            "inventory.html",
+            items=items,
+            summary=summary,
+            search=search,
+        )
+##inventory_all e jacche 
+    @app.route("/inventory/all")
+    @organizer_required
+    def inventory_all():
+        search = request.args.get("q", "").strip()
+        all_items = []
+        items = []
+        try:
+            all_items = list_inventory_items()
+            items = list_inventory_items(search) if search else all_items
+        except Exception as exc:
+            flash(f"Could not load all inventory items: {exc}", "danger")
+
+        summary = {
+            "Unique Items": len(all_items),
+            "Managed by You": sum(1 for i in all_items if i["organizer_id"] == session["user_id"]),#amar session id organizer id hishabe thakle eta amar item
+            "Total Units": sum(i["quantity_available"] for i in all_items),
+            "Low Stock (â‰¤ 5)": sum(1 for i in all_items if 0 < i["quantity_available"] <= 5),
+            "Out of Stock": sum(1 for i in all_items if i["quantity_available"] == 0),
+        }
+        return render_template(
+            "inventory_all.html",#abar inventory all e jacche
+            items=items,
+            summary=summary,
+            search=search,
+            current_user_id=session["user_id"],
+        )
+
+    @app.route("/inventory/add", methods=["POST"])
+    @organizer_required
+    def inventory_add():
+        if not validate_csrf():
+            flash("Invalid or expired form token. Please try again.", "danger")
+            return redirect(url_for("inventory"))
+
+        item_id_raw = request.form.get("item_id", "").strip()
+        name = request.form.get("name", "").strip()
+        qty_raw = request.form.get("quantity_available", "").strip()
+
+        requested_item_id = None
+        if item_id_raw:
+            if not (item_id_raw.isdigit() and len(item_id_raw) == 6 and not item_id_raw.startswith("0")):
+                flash("Item ID must be a 6-digit number between 100000 and 999999.", "warning")
+                return redirect(url_for("inventory"))
+            requested_item_id = int(item_id_raw)
+
+        try:
+            qty = int(qty_raw)
+        except ValueError:
+            flash("Quantity available must be a whole number (0 or greater).", "warning")
+            return redirect(url_for("inventory"))
+
+        try:
+            created = create_inventory_item(
+                name=name,
+                quantity_available=qty,
+                organizer_id=session["user_id"],
+                requested_item_id=requested_item_id,
+            )
+        except ValueError as exc:
+            flash(str(exc), "warning")
+            return redirect(url_for("inventory"))
+        except Exception as exc:
+            flash(f"Database error: {exc}", "danger")
+            return redirect(url_for("inventory"))
+
+        flash(
+            f"Added '{created['name']}' (Item ID #{created['item_id']}, Qty: {created['quantity_available']}).",
+            "success",
+        )
+        return redirect(url_for("inventory"))
+
+    @app.route("/inventory/<int:item_id>/update", methods=["POST"])
+    @organizer_required
+    def inventory_update(item_id: int):
+        if not validate_csrf():
+            flash("Invalid or expired form token. Please try again.", "danger")
+            return redirect(url_for("inventory"))
+
+        name = request.form.get("name")
+        qty_raw = request.form.get("quantity_available", "").strip()
+        delta_raw = request.form.get("delta", "").strip()
+
+        qty = None
+        try:
+            if delta_raw:
+                delta = int(delta_raw)
+                current = get_inventory_item(item_id)
+                if not current:
+                    flash(f"Item ID #{item_id} was not found.", "warning")
+                    return redirect(url_for("inventory"))
+                if current["organizer_id"] != session["user_id"]:
+                    flash("You can only edit hardware items you added.", "warning")
+                    return redirect(url_for("inventory", q=request.args.get("q", "")))
+                qty = max(0, current["quantity_available"] + delta)
+            elif qty_raw != "":
+                qty = int(qty_raw)
+        except ValueError:
+            flash("Quantity available must be a whole number (0 or greater).", "warning")
+            return redirect(url_for("inventory"))
+
+        try:
+            updated = update_inventory_item(
+                item_id=item_id,
+                organizer_id=session["user_id"],
+                name=name,
+                quantity_available=qty,
+            )
+        except PermissionError as exc:
+            flash(str(exc), "warning")
+            return redirect(url_for("inventory", q=request.args.get("q", "")))
+        except ValueError as exc:
+            flash(str(exc), "warning")
+            return redirect(url_for("inventory"))
+        except Exception as exc:
+            flash(f"Database error: {exc}", "danger")
+            return redirect(url_for("inventory"))
+
+        if updated:
+            flash(f"Updated hardware item #{item_id}.", "success")
+        else:
+            flash(f"No changes saved for item #{item_id}.", "warning")
+        return redirect(url_for("inventory", q=request.args.get("q", "")))
+
+    @app.route("/inventory/<int:item_id>/delete", methods=["POST"])
+    @organizer_required
+    def inventory_delete(item_id: int):
+        if not validate_csrf():
+            flash("Invalid or expired form token. Please try again.", "danger")
+            return redirect(url_for("inventory"))
+
+        try:
+            deleted = delete_inventory_item(item_id, organizer_id=session["user_id"])
+        except PermissionError as exc:
+            flash(str(exc), "warning")
+            return redirect(url_for("inventory", q=request.args.get("q", "")))
+        except Exception as exc:
+            flash(f"Database error: {exc}", "danger")
+            return redirect(url_for("inventory", q=request.args.get("q", "")))
+
+        if deleted:
+            flash(f"Removed hardware item #{item_id}.", "success")
+        else:
+            flash(f"Item ID #{item_id} was not found.", "warning")
+        return redirect(url_for("inventory", q=request.args.get("q", "")))
+===== nidhi\controllers\__init__.py =====
+from controllers import (
+    auth_controller,
+    borrows_controller,
+    events_controller,
+    home_controller,
+    inventory_controller,
+)
+
+##jotogula folder ache shob ekhane initialize kortese, app.py er shathe connect hocche
+
+
+def register_controllers(app):
+    auth_controller.register_routes(app)
+    home_controller.register_routes(app)
+    events_controller.register_routes(app)
+    inventory_controller.register_routes(app)
+    borrows_controller.register_routes(app)
+##controller diye front end and back end er communication hoy
+===== nidhi\queries\auth_db.py =====
+from typing import Any, Dict, List, Optional
+
+import pymysql
+
+from queries.connection import _exists, db_cursor, generate_unique_user_id, hash_password, query_all
+
+ROLE_TABLES = {
+    "participant": "Participant",
+    "organizer": "Organizer",
+    "volunteer": "Volunteer",
+    "judge": "Judge",
+    "admin": "Admin",
+}
+ROLE_PK_COLUMNS = {
+    "participant": "user_id",
+    "organizer": "Organizer_id",
+    "volunteer": "volunteer_id",
+    "judge": "judge_id",
+    "admin": "Admin_id",
+}
+ROLE_ID_COLUMNS = {"volunteer": "volunteer_code"}
+ROLE_EXTRA_COLUMNS = {
+    "participant": "r.phone_number, r.institution, r.team_id",
+    "organizer": "r.department",
+    "volunteer": "r.volunteer_code",
+    "judge": "r.organization, r.expertise",
+    "admin": "r.admin_name",
+}
+
+
+def list_participants() -> List[Dict[str, Any]]:
+    """Return all participants for hardware check-out selection."""
+    return query_all(
+        "SELECT u.id, u.full_name, u.email, p.phone_number, p.institution "
+        "FROM `Participant` p JOIN `User` u ON u.id = p.user_id "
+        "ORDER BY u.full_name ASC, u.id ASC"
+    )
+
+
+def find_user_by_role_and_identifier(role: str, identifier: str) -> Optional[Dict[str, Any]]:
+    """Find a user belonging to `role` matching User.id, role-specific ID, or User.email."""
+    if role not in ROLE_TABLES:
+        return None
+    raw = identifier.strip()  ##mail naki digit sheta dekhbe
+    if not raw:
+        return None
+    lower = raw.lower()
+    role_id_col = ROLE_ID_COLUMNS.get(role)
+
+    conditions = ["LOWER(u.email) = %s"]
+    params: List[Any] = [lower]
+    if raw.isdigit():  ##digits hoile id te add hobe
+        conditions.append("u.id = %s")
+        params.append(int(raw))
+    if role_id_col:
+        conditions.append(f"LOWER(r.{role_id_col}) = %s")
+        params.append(lower)
+
+    sql = (  ##sql query create hoitese
+        f"SELECT u.id, u.email, u.full_name, u.password_hash, u.role, {ROLE_EXTRA_COLUMNS[role]} "
+        f"FROM `User` u INNER JOIN `{ROLE_TABLES[role]}` r ON r.{ROLE_PK_COLUMNS[role]} = u.id "
+        f"WHERE ({' OR '.join(conditions)}) LIMIT 1"
+    )
+    with db_cursor() as cur:  ##connection create kortesi database er shathe
+        cur.execute(sql, tuple(params))  # tuple e parameter pass kore ditesi
+        return cur.fetchone()  # fetch dile onekgula row ashe, fetchone dile ekta row ashe
+    # return hobe auth.controller e
+
+
+##create kortese account
+def create_user_with_role(
+    role: str,
+    email: str,
+    full_name: str,
+    password: str,
+    phone_number: str = "",
+    institution: str = "",
+    volunteer_id: str = "",
+    requested_user_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    if role not in ("participant", "volunteer"):
+        raise ValueError("Self-signup is only enabled for participant and volunteer.")
+    if requested_user_id is not None and not (100000 <= requested_user_id <= 999999):
+        raise ValueError("User ID must be a 6-digit number between 100000 and 999999.")
+
+    normalized_email = email.strip().lower()
+    pw_hash = hash_password(password)
+    try:
+        with db_cursor(commit=True) as cur:
+            id_exists = requested_user_id is not None and _exists(
+                cur, "SELECT 1 FROM `User` WHERE id = %s LIMIT 1", (requested_user_id,)
+            )
+            email_exists = _exists(cur, "SELECT 1 FROM `User` WHERE LOWER(email) = %s LIMIT 1", (normalized_email,))
+            if id_exists and email_exists:
+                raise ValueError(f"User ID {requested_user_id} and email {normalized_email} already exist.")
+            if id_exists:
+                raise ValueError(f"User ID {requested_user_id} already exists.")
+            if email_exists:
+                raise ValueError(f"An account with email {normalized_email} already exists.")
+
+            if role == "participant" and _exists(
+                cur, "SELECT 1 FROM `Participant` WHERE phone_number = %s LIMIT 1", (phone_number.strip(),)
+            ):
+                raise ValueError("A participant with this phone number already exists.")
+            if role == "volunteer" and volunteer_id.strip() and _exists(
+                cur, "SELECT 1 FROM `Volunteer` WHERE LOWER(volunteer_code) = %s LIMIT 1", (volunteer_id.strip().lower(),)
+            ):
+                raise ValueError("That volunteer code is already taken.")
+
+            user_id = requested_user_id if requested_user_id is not None else generate_unique_user_id(cur)
+            cur.execute(
+                "INSERT INTO `User` (id, email, full_name, password_hash, role) VALUES (%s, %s, %s, %s, %s)",
+                (user_id, normalized_email, full_name.strip(), pw_hash, role),
+            )
+            if role == "participant":  # participant hoile participant table e upload
+                cur.execute(
+                    "INSERT INTO `Participant` (user_id, phone_number, institution) VALUES (%s, %s, %s)",
+                    (user_id, phone_number.strip(), institution.strip()),
+                )
+            else:  # volunteer hoile volunteeer table e upload
+                cur.execute(
+                    "INSERT INTO `Volunteer` (volunteer_id, volunteer_code) VALUES (%s, %s)",
+                    (user_id, volunteer_id.strip() or None),
+                )
+    except pymysql.err.IntegrityError as exc:
+        raise ValueError("User ID, email, phone number, or volunteer code already exists.") from exc
+    return {"id": user_id, "email": normalized_email, "full_name": full_name.strip()}
+===== nidhi\queries\borrows_db.py =====
+from typing import Any, Dict, List, Optional
+
+from queries.connection import _require_owned, db_cursor, execute_write, query_all
+
+
+def list_borrows(
+    organizer_id: Optional[int] = None,
+    participant_id: Optional[int] = None,
+    status: Optional[str] = None,
+    search: str = "",
+) -> List[Dict[str, Any]]:
+    """Return borrow/request records joining Borrows, Inventory_Item, Session, Participant, and User."""
+    query = search.strip().lower()
+    conditions, params = [], []
+    if organizer_id is not None:
+        conditions.append("i.organizer_id = %s")
+        params.append(organizer_id)
+    if participant_id is not None:
+        conditions.append("b.participant_id = %s")
+        params.append(participant_id)
+    if status is not None:
+        conditions.append("b.status = %s")
+        params.append(status)
+    if query:
+        conditions.append(
+            "(LOWER(i.name) LIKE %s OR CAST(i.item_id AS CHAR) LIKE %s "
+            "OR LOWER(u.full_name) LIKE %s OR LOWER(u.email) LIKE %s "
+            "OR CAST(b.participant_id AS CHAR) LIKE %s OR LOWER(COALESCE(s.title, '')) LIKE %s)"
+        )
+        params.extend([f"%{query}%"] * 6)
+    where = f"WHERE {' AND '.join(conditions)} " if conditions else ""
+    sql = (
+        "SELECT b.participant_id, u.full_name AS participant_name, u.email AS participant_email, "
+        "p.phone_number, p.institution, b.item_id, i.name AS item_name, i.quantity_available, "
+        "b.quantity, b.status, b.session_id, s.title AS event_title, b.requested_at, "
+        "i.organizer_id, ou.full_name AS organizer_name "
+        "FROM `Borrows` b "
+        "JOIN `Inventory_Item` i ON i.item_id = b.item_id "
+        "JOIN `Participant` p ON p.user_id = b.participant_id "
+        "JOIN `User` u ON u.id = p.user_id "
+        "JOIN `User` ou ON ou.id = i.organizer_id "
+        "LEFT JOIN `Session` s ON s.session_id = b.session_id "
+        f"{where}ORDER BY (b.status = 'PENDING') DESC, b.requested_at DESC, i.name ASC"
+    )
+    return query_all(sql, tuple(params))
+
+
+def request_borrow_item(participant_id: int, session_id: int, item_id: int, quantity: int) -> Dict[str, Any]:
+    """Create a PENDING borrow request for an event the participant attends."""
+    if quantity <= 0:
+        raise ValueError("Requested quantity must be at least 1.")
+
+    with db_cursor(commit=True) as cur:
+        cur.execute(
+            "SELECT s.session_id, s.title, s.organizer_id "
+            "FROM `Attends` a JOIN `Session` s ON s.session_id = a.session_id "
+            "WHERE a.participant_id = %s AND a.session_id = %s LIMIT 1",
+            (participant_id, session_id),
+        )
+        ev = cur.fetchone()
+        if not ev:
+            raise PermissionError("You must be attending this event to request its organizer's items.")
+
+        cur.execute(
+            "SELECT item_id, name, quantity_available, organizer_id FROM `Inventory_Item` WHERE item_id = %s LIMIT 1",
+            (item_id,),
+        )
+        item = cur.fetchone()
+        if not item:
+            raise ValueError(f"Hardware item #{item_id} was not found.")
+        if item["organizer_id"] != ev["organizer_id"]:
+            raise PermissionError("That item is not managed by this event's organizer.")
+        if item["quantity_available"] <= 0:
+            raise ValueError(f"'{item['name']}' (#{item_id}) is currently out of stock.")
+        if quantity > item["quantity_available"]:
+            raise ValueError(f"Only {item['quantity_available']} unit(s) of '{item['name']}' are currently available.")
+
+        cur.execute(
+            "SELECT status FROM `Borrows` WHERE participant_id = %s AND item_id = %s LIMIT 1",
+            (participant_id, item_id),
+        )
+        existing = cur.fetchone()
+        if existing:
+            if existing["status"] == "PENDING":
+                raise ValueError(f"You already have a pending request for '{item['name']}' (#{item_id}).")
+            if existing["status"] == "APPROVED":
+                raise ValueError(f"You are already borrowing '{item['name']}' (#{item_id}).")
+            cur.execute(
+                "UPDATE `Borrows` SET session_id = %s, quantity = %s, status = 'PENDING', "
+                "requested_at = CURRENT_TIMESTAMP WHERE participant_id = %s AND item_id = %s",
+                (session_id, quantity, participant_id, item_id),
+            )
+        else:
+            cur.execute(
+                "INSERT INTO `Borrows` (participant_id, item_id, session_id, quantity, status) "
+                "VALUES (%s, %s, %s, %s, 'PENDING')",
+                (participant_id, item_id, session_id, quantity),
+            )
+    return {"item_id": item_id, "item_name": item["name"], "quantity": quantity, "event_title": ev["title"]}
+
+
+def cancel_borrow_request(participant_id: int, item_id: int) -> bool:
+    """Allow a participant to cancel their own PENDING borrow request."""
+    return (
+        execute_write(
+            "DELETE FROM `Borrows` WHERE participant_id = %s AND item_id = %s AND status = 'PENDING'",
+            (participant_id, item_id),
+        )
+        > 0
+    )
+
+
+def approve_borrow_request(participant_id: int, item_id: int, organizer_id: int) -> Dict[str, Any]:
+    """Approve a PENDING borrow request and decrement stock atomically."""
+    with db_cursor(commit=True) as cur:
+        item = _require_owned(
+            cur,
+            "SELECT item_id, name, quantity_available, organizer_id FROM `Inventory_Item` WHERE item_id = %s FOR UPDATE",
+            item_id,
+            organizer_id,
+            "You can only approve requests for hardware items you added.",
+        )
+        if not item:
+            raise ValueError(f"Hardware item #{item_id} was not found.")
+
+        cur.execute(
+            "SELECT b.quantity, b.status, u.full_name AS participant_name "
+            "FROM `Borrows` b JOIN `User` u ON u.id = b.participant_id "
+            "WHERE b.participant_id = %s AND b.item_id = %s FOR UPDATE",
+            (participant_id, item_id),
+        )
+        req = cur.fetchone()
+        if not req or req["status"] != "PENDING":
+            raise ValueError("Pending borrow request was not found.")
+        if item["quantity_available"] < req["quantity"]:
+            raise ValueError(
+                f"Not enough stock for '{item['name']}' (#{item_id}): "
+                f"requested {req['quantity']}, available {item['quantity_available']}."
+            )
+
+        cur.execute(
+            "UPDATE `Borrows` SET status = 'APPROVED' "
+            "WHERE participant_id = %s AND item_id = %s AND status = 'PENDING'",
+            (participant_id, item_id),
+        )
+        cur.execute(
+            "UPDATE `Inventory_Item` SET quantity_available = quantity_available - %s "
+            "WHERE item_id = %s AND organizer_id = %s AND quantity_available >= %s",
+            (req["quantity"], item_id, organizer_id, req["quantity"]),
+        )
+        if cur.rowcount != 1:
+            raise ValueError("Not enough stock available to approve this request.")
+    return {
+        "participant_id": participant_id,
+        "participant_name": req["participant_name"],
+        "item_id": item_id,
+        "item_name": item["name"],
+        "quantity": req["quantity"],
+        "quantity_available": item["quantity_available"] - req["quantity"],
+    }
+
+
+def reject_borrow_request(participant_id: int, item_id: int, organizer_id: int) -> Optional[Dict[str, Any]]:
+    """Reject a PENDING borrow request for an organizer's item."""
+    with db_cursor(commit=True) as cur:
+        item = _require_owned(
+            cur,
+            "SELECT item_id, name, organizer_id FROM `Inventory_Item` WHERE item_id = %s LIMIT 1",
+            item_id,
+            organizer_id,
+            "You can only reject requests for hardware items you added.",
+        )
+        if not item:
+            return None
+        cur.execute(
+            "SELECT b.quantity, u.full_name AS participant_name "
+            "FROM `Borrows` b JOIN `User` u ON u.id = b.participant_id "
+            "WHERE b.participant_id = %s AND b.item_id = %s AND b.status = 'PENDING' LIMIT 1",
+            (participant_id, item_id),
+        )
+        req = cur.fetchone()
+        if not req:
+            return None
+        cur.execute(
+            "UPDATE `Borrows` SET status = 'REJECTED' "
+            "WHERE participant_id = %s AND item_id = %s AND status = 'PENDING'",
+            (participant_id, item_id),
+        )
+    return {
+        "participant_id": participant_id,
+        "participant_name": req["participant_name"],
+        "item_id": item_id,
+        "item_name": item["name"],
+        "quantity": req["quantity"],
+    }
+
+
+def checkin_inventory_item(participant_id: int, item_id: int, organizer_id: int) -> Optional[Dict[str, Any]]:
+    """Check in an APPROVED borrowed item and restore stock atomically."""
+    with db_cursor(commit=True) as cur:
+        item = _require_owned(
+            cur,
+            "SELECT item_id, name, quantity_available, organizer_id FROM `Inventory_Item` WHERE item_id = %s FOR UPDATE",
+            item_id,
+            organizer_id,
+            "You can only check in hardware items you added.",
+        )
+        if not item:
+            return None
+        cur.execute(
+            "SELECT b.quantity, u.full_name "
+            "FROM `Borrows` b JOIN `User` u ON u.id = b.participant_id "
+            "WHERE b.participant_id = %s AND b.item_id = %s AND b.status = 'APPROVED' FOR UPDATE",
+            (participant_id, item_id),
+        )
+        req = cur.fetchone()
+        if not req:
+            return None
+        cur.execute(
+            "UPDATE `Borrows` SET status = 'RETURNED' "
+            "WHERE participant_id = %s AND item_id = %s AND status = 'APPROVED'",
+            (participant_id, item_id),
+        )
+        cur.execute(
+            "UPDATE `Inventory_Item` SET quantity_available = quantity_available + %s "
+            "WHERE item_id = %s AND organizer_id = %s",
+            (req["quantity"], item_id, organizer_id),
+        )
+    return {
+        "participant_id": participant_id,
+        "participant_name": req["full_name"],
+        "item_id": item_id,
+        "item_name": item["name"],
+        "quantity": req["quantity"],
+        "quantity_available": item["quantity_available"] + req["quantity"],
+    }
+===== nidhi\queries\connection.py =====
+from contextlib import contextmanager
+import secrets
+from typing import Any, Dict, List, Optional
+
+from werkzeug.security import generate_password_hash
+
+from db import get_db
+
+
+def hash_password(password: str) -> str:
+    # Use pbkdf2:sha256 for compatibility with macOS LibreSSL Python builds.
+    return generate_password_hash(password, method="pbkdf2:sha256")
+
+
+def get_connection():
+    return get_db()
+
+
+@contextmanager
+def db_cursor(commit: bool = False):
+    """Yield a DictCursor; commit on success when commit=True, rollback on error."""
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            yield cur
+        if commit:
+            conn.commit()
+    except Exception:
+        if commit:
+            conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def query_all(sql: str, params: tuple = ()) -> List[Dict[str, Any]]:
+    with db_cursor() as cur:
+        cur.execute(sql, params)
+        return list(cur.fetchall())
+
+
+def query_one(sql: str, params: tuple = ()) -> Optional[Dict[str, Any]]:
+    with db_cursor() as cur:
+        cur.execute(sql, params)
+        return cur.fetchone()
+
+
+def execute_write(sql: str, params: tuple = ()) -> int:
+    with db_cursor(commit=True) as cur:
+        cur.execute(sql, params)
+        return cur.rowcount
+
+
+def _count(cur, sql: str, params: tuple = ()) -> int:
+    cur.execute(sql, params)
+    return cur.fetchone()["cnt"]
+
+
+def _exists(cur, sql: str, params: tuple = ()) -> bool:
+    cur.execute(sql, params)
+    return cur.fetchone() is not None
+
+
+def _require_owned(cur, sql: str, item_id: int, owner_id: int, msg: str) -> Optional[Dict[str, Any]]:
+    cur.execute(sql, (item_id,))
+    row = cur.fetchone()
+    if row and row["organizer_id"] != owner_id:
+        raise PermissionError(msg)
+    return row
+
+
+def generate_random_6_digit_id() -> int:
+    return secrets.randbelow(900000) + 100000
+
+
+def _generate_unique_id(cur, sql: str, label: str, max_attempts: int = 50) -> int:
+    for _ in range(max_attempts):
+        candidate = generate_random_6_digit_id()
+        if not _exists(cur, sql, (candidate,)):
+            return candidate
+    raise RuntimeError(f"Could not generate a unique 6-digit {label}. Please try again.")
+
+
+def generate_unique_user_id(cur, max_attempts: int = 50) -> int:
+    """Generate a random 6-digit User.id (100000-999999) not already in use."""
+    return _generate_unique_id(cur, "SELECT 1 FROM `User` WHERE id = %s LIMIT 1", "User ID", max_attempts)
+
+
+def generate_unique_item_id(cur, max_attempts: int = 50) -> int:
+    """Generate a random 6-digit Inventory_Item.item_id (100000-999999) not already in use."""
+    return _generate_unique_id(
+        cur, "SELECT 1 FROM `Inventory_Item` WHERE item_id = %s LIMIT 1", "Item ID", max_attempts
+    )
+===== nidhi\queries\events_db.py =====
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+import pymysql
+
+from queries.connection import _exists, _require_owned, db_cursor, execute_write, query_all
+
+
+def _format_datetime_for_db(raw: Optional[str]) -> Optional[str]:
+    """Normalize an HTML datetime-local string (YYYY-MM-DDTHH:MM) to MySQL DATETIME."""
+    text = (raw or "").strip()
+    if not text:
+        return None
+    normalized = text.replace("T", " ")
+    if len(normalized) == 16:
+        normalized += ":00"
+    try:
+        return datetime.strptime(normalized, "%Y-%m-%d %H:%M:%S").strftime("%Y-%m-%d %H:%M:%S")
+    except ValueError as exc:
+        raise ValueError("Please provide a valid date and time (or leave blank for To be announced).") from exc
+
+
+def _resolve_venue_id(cur, venue_id: Optional[int], new_venue_name: str) -> Optional[int]:
+    clean = new_venue_name.strip()
+    if clean:
+        if len(clean) > 120:
+            raise ValueError("Venue name must be 120 characters or fewer.")
+        cur.execute("SELECT venue_id FROM `Venue_Area` WHERE LOWER(name) = %s LIMIT 1", (clean.lower(),))
+        existing = cur.fetchone()
+        if existing:
+            return existing["venue_id"]
+        cur.execute("INSERT INTO `Venue_Area` (name) VALUES (%s)", (clean,))
+        return cur.lastrowid
+    if venue_id is None:
+        return None
+    if not _exists(cur, "SELECT 1 FROM `Venue_Area` WHERE venue_id = %s LIMIT 1", (venue_id,)):
+        raise ValueError("Selected venue was not found.")
+    return venue_id
+
+
+def _resolve_sponsor_id(cur, sponsor_id: Optional[int], new_sponsor_name: str, organizer_id: int) -> Optional[int]:
+    clean = new_sponsor_name.strip()
+    if clean:
+        if len(clean) > 120:
+            raise ValueError("Sponsor name must be 120 characters or fewer.")
+        cur.execute("SELECT sponsor_id FROM `Sponsor` WHERE LOWER(name) = %s LIMIT 1", (clean.lower(),))
+        existing = cur.fetchone()
+        if existing:
+            return existing["sponsor_id"]
+        cur.execute("INSERT INTO `Sponsor` (name, organizer_id) VALUES (%s, %s)", (clean, organizer_id))
+        return cur.lastrowid
+    if sponsor_id is None:
+        return None
+    if not _exists(cur, "SELECT 1 FROM `Sponsor` WHERE sponsor_id = %s LIMIT 1", (sponsor_id,)):
+        raise ValueError("Selected sponsor was not found.")
+    return sponsor_id
+
+
+def _format_event_row(row: Dict[str, Any]) -> Dict[str, Any]:
+    start_val = row.get("start_at")
+    row["start_at_str"] = str(start_val) if start_val else None
+    row["start_at_input"] = str(start_val).replace(" ", "T")[:16] if start_val else ""
+    return row
+
+
+def list_venues() -> List[Dict[str, Any]]:
+    """Return all Venue_Area rows ordered by name."""
+    return query_all("SELECT venue_id, name FROM `Venue_Area` ORDER BY name ASC")
+
+
+def list_sponsors() -> List[Dict[str, Any]]:
+    """Return all Sponsor rows with their total contribution."""
+    return query_all(
+        "SELECT s.sponsor_id, s.name, s.organizer_id, COALESCE(SUM(c.amount), 0) AS total_contribution "
+        "FROM `Sponsor` s LEFT JOIN `Contribution` c ON c.sponsor_id = s.sponsor_id "
+        "GROUP BY s.sponsor_id, s.name, s.organizer_id ORDER BY s.name ASC"
+    )
+
+
+def list_sessions(
+    search: str = "",
+    participant_id: Optional[int] = None,
+    organizer_id: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    """Return Session/Event rows with venue, sponsor, organizer, and attendance state."""
+    query = search.strip().lower()
+    params: List[Any] = []
+    attending_expr = "0 AS is_attending"
+    if participant_id is not None:
+        attending_expr = (
+            "EXISTS (SELECT 1 FROM `Attends` pa "
+            "WHERE pa.session_id = s.session_id AND pa.participant_id = %s) AS is_attending"
+        )
+        params.append(participant_id)
+
+    conditions: List[str] = []
+    if organizer_id is not None:
+        conditions.append("s.organizer_id = %s")
+        params.append(organizer_id)
+    if query:
+        conditions.append(
+            "(LOWER(s.title) LIKE %s OR LOWER(COALESCE(v.name, '')) LIKE %s "
+            "OR LOWER(COALESCE(sp.name, '')) LIKE %s OR LOWER(u.full_name) LIKE %s "
+            "OR CAST(s.session_id AS CHAR) LIKE %s)"
+        )
+        params.extend([f"%{query}%"] * 5)
+    where = f"WHERE {' AND '.join(conditions)} " if conditions else ""
+    sql = (
+        "SELECT s.session_id, s.title, s.start_at, s.venue_id, v.name AS venue_name, "
+        "s.sponsor_id, sp.name AS sponsor_name, "
+        "COALESCE((SELECT SUM(c.amount) FROM `Contribution` c WHERE c.sponsor_id = s.sponsor_id), 0) AS sponsor_contribution, "
+        "s.organizer_id, u.full_name AS organizer_name, o.department AS organizer_department, "
+        "(SELECT COUNT(*) FROM `Attends` a WHERE a.session_id = s.session_id) AS attendee_count, "
+        f"{attending_expr} "
+        "FROM `Session` s "
+        "JOIN `Organizer` o ON o.Organizer_id = s.organizer_id "
+        "JOIN `User` u ON u.id = o.Organizer_id "
+        "LEFT JOIN `Venue_Area` v ON v.venue_id = s.venue_id "
+        "LEFT JOIN `Sponsor` sp ON sp.sponsor_id = s.sponsor_id "
+        f"{where}ORDER BY s.start_at IS NULL ASC, s.start_at ASC, s.session_id DESC"
+    )
+    return [_format_event_row(dict(r)) for r in query_all(sql, tuple(params))]
+
+
+def create_session(
+    title: str,
+    organizer_id: int,
+    start_at: Optional[str] = None,
+    venue_id: Optional[int] = None,
+    new_venue_name: str = "",
+    sponsor_id: Optional[int] = None,
+    new_sponsor_name: str = "",
+) -> Dict[str, Any]:
+    """Create a new Session/Event. Date, venue, and sponsor are optional."""
+    clean_title = title.strip()
+    if not clean_title or len(clean_title) > 150:
+        raise ValueError("Event title is required (max 150 characters).")
+    formatted_start = _format_datetime_for_db(start_at)
+    with db_cursor(commit=True) as cur:
+        resolved_venue = _resolve_venue_id(cur, venue_id, new_venue_name)
+        resolved_sponsor = _resolve_sponsor_id(cur, sponsor_id, new_sponsor_name, organizer_id)
+        cur.execute(
+            "INSERT INTO `Session` (title, start_at, venue_id, sponsor_id, organizer_id) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            (clean_title, formatted_start, resolved_venue, resolved_sponsor, organizer_id),
+        )
+        session_id = cur.lastrowid
+    return {
+        "session_id": session_id,
+        "title": clean_title,
+        "start_at": formatted_start,
+        "venue_id": resolved_venue,
+        "sponsor_id": resolved_sponsor,
+        "organizer_id": organizer_id,
+    }
+
+
+def update_session(
+    session_id: int,
+    organizer_id: int,
+    title: str,
+    start_at: Optional[str] = None,
+    venue_id: Optional[int] = None,
+    new_venue_name: str = "",
+    sponsor_id: Optional[int] = None,
+    new_sponsor_name: str = "",
+) -> bool:
+    """Update an existing Session/Event if created by organizer_id."""
+    clean_title = title.strip()
+    if not clean_title or len(clean_title) > 150:
+        raise ValueError("Event title is required (max 150 characters).")
+    formatted_start = _format_datetime_for_db(start_at)
+    with db_cursor(commit=True) as cur:
+        existing = _require_owned(
+            cur,
+            "SELECT organizer_id FROM `Session` WHERE session_id = %s LIMIT 1",
+            session_id,
+            organizer_id,
+            "You can only edit events you created.",
+        )
+        if not existing:
+            return False
+        resolved_venue = _resolve_venue_id(cur, venue_id, new_venue_name)
+        resolved_sponsor = _resolve_sponsor_id(cur, sponsor_id, new_sponsor_name, organizer_id)
+        cur.execute(
+            "UPDATE `Session` SET title = %s, start_at = %s, venue_id = %s, sponsor_id = %s "
+            "WHERE session_id = %s AND organizer_id = %s",
+            (clean_title, formatted_start, resolved_venue, resolved_sponsor, session_id, organizer_id),
+        )
+    return True
+
+
+def delete_session(session_id: int, organizer_id: int) -> bool:
+    """Delete an event if created by organizer_id."""
+    with db_cursor(commit=True) as cur:
+        existing = _require_owned(
+            cur,
+            "SELECT organizer_id FROM `Session` WHERE session_id = %s LIMIT 1",
+            session_id,
+            organizer_id,
+            "You can only delete events you created.",
+        )
+        if not existing:
+            return False
+        cur.execute("DELETE FROM `Session` WHERE session_id = %s AND organizer_id = %s", (session_id, organizer_id))
+        return cur.rowcount > 0
+
+
+def attend_session(participant_id: int, session_id: int) -> bool:
+    """Register a participant to attend a Session/Event."""
+    try:
+        with db_cursor(commit=True) as cur:
+            if not _exists(cur, "SELECT 1 FROM `Session` WHERE session_id = %s LIMIT 1", (session_id,)):
+                raise ValueError("Selected event was not found.")
+            if _exists(
+                cur,
+                "SELECT 1 FROM `Attends` WHERE participant_id = %s AND session_id = %s LIMIT 1",
+                (participant_id, session_id),
+            ):
+                raise ValueError("You are already attending this event.")
+            cur.execute(
+                "INSERT INTO `Attends` (participant_id, session_id) VALUES (%s, %s)",
+                (participant_id, session_id),
+            )
+    except pymysql.err.IntegrityError as exc:
+        raise ValueError("You are already attending this event.") from exc
+    return True
+
+
+def leave_session(participant_id: int, session_id: int) -> bool:
+    """Remove a participant's attendance registration from a Session/Event."""
+    return (
+        execute_write(
+            "DELETE FROM `Attends` WHERE participant_id = %s AND session_id = %s",
+            (participant_id, session_id),
+        )
+        > 0
+    )
+===== nidhi\queries\home_db.py =====
+from typing import Any, Dict
+
+from queries.connection import _count, db_cursor
+
+
+def get_role_view(role: str, user_id: int) -> Dict[str, Any]:
+    """Return summary counts and table sections for the single role-aware /home view."""
+    with db_cursor() as cur:
+        if role == "participant":
+            cur.execute(
+                "SELECT p.institution, t.name AS team_name, pr.title AS project_title "
+                "FROM `Participant` p LEFT JOIN `Team` t ON t.team_id = p.team_id "
+                "LEFT JOIN `Project` pr ON pr.team_id = p.team_id WHERE p.user_id = %s",
+                (user_id,),
+            )
+            info = cur.fetchone() or {}
+            submissions = _count(
+                cur,
+                "SELECT COUNT(*) AS cnt FROM `Submission` s "
+                "JOIN `Project` pr ON pr.project_id = s.project_id "
+                "JOIN `Participant` p ON p.team_id = pr.team_id WHERE p.user_id = %s",
+                (user_id,),
+            )
+            sessions_cnt = _count(cur, "SELECT COUNT(*) AS cnt FROM `Attends` WHERE participant_id = %s", (user_id,))
+            certs = _count(cur, "SELECT COUNT(*) AS cnt FROM `Certificate` WHERE participant_id = %s", (user_id,))
+            cur.execute(
+                "SELECT title, start_at FROM `Session` "
+                "ORDER BY start_at IS NULL ASC, start_at ASC, session_id DESC LIMIT 5"
+            )
+            upcoming = [[r["title"], str(r["start_at"]) if r["start_at"] else "To be announced"] for r in cur.fetchall()]
+            return {
+                "summary": {
+                    "Team": info.get("team_name") or "Not assigned",
+                    "Submissions": submissions,
+                    "Sessions Attended": sessions_cnt,
+                    "Certificates": certs,
+                },
+                "sections": [
+                    {
+                        "title": "Team & Project",
+                        "icon": "fa-diagram-project",
+                        "columns": ["Field", "Value"],
+                        "rows": [
+                            ["Team", info.get("team_name") or "Not assigned"],
+                            ["Institution", info.get("institution") or "â€”"],
+                            ["Project", info.get("project_title") or "No project yet"],
+                        ],
+                    },
+                    {"title": "Upcoming Sessions", "icon": "fa-calendar-days", "columns": ["Session", "Starts At"], "rows": upcoming},
+                ],
+            }
+
+        if role == "organizer":
+            summary = {
+                "Bookings": _count(cur, "SELECT COUNT(*) AS cnt FROM `Booking` WHERE organizer_id = %s", (user_id,)),
+                "Sessions": _count(cur, "SELECT COUNT(*) AS cnt FROM `Session` WHERE organizer_id = %s", (user_id,)),
+                "Inventory Items": _count(cur, "SELECT COUNT(*) AS cnt FROM `Inventory_Item`"),
+                "Sponsors": _count(cur, "SELECT COUNT(*) AS cnt FROM `Sponsor` WHERE organizer_id = %s", (user_id,)),
+            }
+            cur.execute(
+                "SELECT v.name AS venue_name, t.name AS team_name, b.start_at "
+                "FROM `Booking` b JOIN `Venue_Area` v ON v.venue_id = b.venue_id "
+                "JOIN `Team` t ON t.team_id = b.team_id "
+                "WHERE b.organizer_id = %s ORDER BY b.start_at ASC LIMIT 5",
+                (user_id,),
+            )
+            bookings = [[r["venue_name"], r["team_name"], str(r["start_at"])] for r in cur.fetchall()]
+            cur.execute("SELECT item_id, name, quantity_available FROM `Inventory_Item` ORDER BY name ASC, item_id ASC LIMIT 5")
+            items = [[r["item_id"], r["name"], r["quantity_available"]] for r in cur.fetchall()]
+            return {
+                "summary": summary,
+                "sections": [
+                    {"title": "Venue Bookings", "icon": "fa-building", "columns": ["Venue Area", "Team", "Start At"], "rows": bookings},
+                    {"title": "Shared Hardware Inventory", "icon": "fa-boxes-stacked", "columns": ["Item ID", "Item", "Available Qty"], "rows": items},
+                ],
+            }
+
+        if role == "volunteer":
+            shifts_cnt = _count(cur, "SELECT COUNT(*) AS cnt FROM `Works` WHERE volunteer_id = %s", (user_id,))
+            incidents_cnt = _count(cur, "SELECT COUNT(*) AS cnt FROM `Incident` WHERE reported_by = %s", (user_id,))
+            cur.execute(
+                "SELECT vs.shift_id, vs.capacity FROM `Works` w "
+                "JOIN `Volunteer_Shift` vs ON vs.shift_id = w.shift_id "
+                "WHERE w.volunteer_id = %s ORDER BY vs.shift_id ASC",
+                (user_id,),
+            )
+            shifts = [[r["shift_id"], r["capacity"]] for r in cur.fetchall()]
+            cur.execute(
+                "SELECT incident_id, severity FROM `Incident` WHERE reported_by = %s ORDER BY incident_id DESC LIMIT 5",
+                (user_id,),
+            )
+            incidents = [[r["incident_id"], r["severity"]] for r in cur.fetchall()]
+            return {
+                "summary": {"Assigned Shifts": shifts_cnt, "Incidents Reported": incidents_cnt},
+                "sections": [
+                    {"title": "Assigned Shifts (Works)", "icon": "fa-clock", "columns": ["Shift ID", "Capacity"], "rows": shifts},
+                    {"title": "Incidents Reported", "icon": "fa-triangle-exclamation", "columns": ["Incident ID", "Severity"], "rows": incidents},
+                ],
+            }
+
+        if role == "judge":
+            scores_cnt = _count(cur, "SELECT COUNT(*) AS cnt FROM `Score` WHERE judge_id = %s", (user_id,))
+            awards_cnt = _count(cur, "SELECT COUNT(*) AS cnt FROM `Award_Judge` WHERE judge_id = %s", (user_id,))
+            cur.execute(
+                "SELECT pr.title, sc.submission_id, sc.score FROM `Score` sc "
+                "JOIN `Submission` s ON s.submission_id = sc.submission_id "
+                "JOIN `Project` pr ON pr.project_id = s.project_id "
+                "WHERE sc.judge_id = %s ORDER BY sc.submission_id DESC LIMIT 5",
+                (user_id,),
+            )
+            scores = [[r["title"], r["submission_id"], str(r["score"])] for r in cur.fetchall()]
+            cur.execute(
+                "SELECT a.award_name, t.name AS team_name FROM `Award_Judge` aj "
+                "JOIN `Award` a ON a.award_id = aj.award_id JOIN `Team` t ON t.team_id = a.team_id "
+                "WHERE aj.judge_id = %s",
+                (user_id,),
+            )
+            awards = [[r["award_name"], r["team_name"]] for r in cur.fetchall()]
+            return {
+                "summary": {"Scores Submitted": scores_cnt, "Awards Assigned": awards_cnt},
+                "sections": [
+                    {"title": "Recent Scores", "icon": "fa-star", "columns": ["Project", "Submission ID", "Score"], "rows": scores},
+                    {"title": "Assigned Awards", "icon": "fa-trophy", "columns": ["Award", "Team"], "rows": awards},
+                ],
+            }
+
+        if role == "admin":
+            summary = {
+                "Total Users": _count(cur, "SELECT COUNT(*) AS cnt FROM `User`"),
+                "Teams": _count(cur, "SELECT COUNT(*) AS cnt FROM `Team`"),
+                "Projects": _count(cur, "SELECT COUNT(*) AS cnt FROM `Project`"),
+                "Incidents": _count(cur, "SELECT COUNT(*) AS cnt FROM `Incident`"),
+            }
+            cur.execute(
+                "SELECT u.id, u.full_name, u.email, u.role AS role_name, COALESCE(v.volunteer_code, 'â€”') AS role_code "
+                "FROM `User` u LEFT JOIN `Volunteer` v ON v.volunteer_id = u.id ORDER BY u.id ASC LIMIT 10"
+            )
+            users = [[r["id"], r["full_name"], r["email"], (r["role_name"] or "Unassigned").title(), r["role_code"]] for r in cur.fetchall()]
+            cur.execute(
+                "SELECT i.incident_id, i.severity, u.full_name FROM `Incident` i "
+                "JOIN `User` u ON u.id = i.reported_by ORDER BY i.incident_id DESC LIMIT 5"
+            )
+            incidents = [[r["incident_id"], r["severity"], r["full_name"]] for r in cur.fetchall()]
+            return {
+                "summary": summary,
+                "sections": [
+                    {"title": "Users Across Roles", "icon": "fa-users-gear", "columns": ["User ID", "Name", "Email", "Role", "Role Code"], "rows": users},
+                    {"title": "Recent Incidents", "icon": "fa-shield-halved", "columns": ["Incident ID", "Severity", "Reported By"], "rows": incidents},
+                ],
+            }
+
+    return {"summary": {}, "sections": []}
+===== nidhi\queries\inventory_db.py =====
+from typing import Any, Dict, List, Optional
+
+import pymysql
+
+from queries.connection import _exists, _require_owned, db_cursor, generate_unique_item_id, query_all, query_one
+
+
+def list_inventory_items(search: str = "", organizer_id: Optional[int] = None) -> List[Dict[str, Any]]:
+    """Return Inventory_Item rows with organizer name and approved borrow count."""
+    query = search.strip().lower()
+    conditions, params = [], []
+    if organizer_id is not None:
+        conditions.append("i.organizer_id = %s")
+        params.append(organizer_id)
+    if query:
+        conditions.append("(LOWER(i.name) LIKE %s OR CAST(i.item_id AS CHAR) LIKE %s)")
+        like = f"%{query}%"
+        params.extend([like, like])
+    where = f"WHERE {' AND '.join(conditions)} " if conditions else ""
+    sql = (
+        "SELECT i.item_id, i.name, i.quantity_available, i.organizer_id, "
+        "u.full_name AS organizer_name, "
+        "COALESCE(SUM(CASE WHEN b.status = 'APPROVED' THEN b.quantity ELSE 0 END), 0) AS borrowed_count "
+        "FROM `Inventory_Item` i "
+        "JOIN `User` u ON u.id = i.organizer_id "
+        "LEFT JOIN `Borrows` b ON b.item_id = i.item_id "
+        f"{where}"
+        "GROUP BY i.item_id, i.name, i.quantity_available, i.organizer_id, u.full_name "
+        "ORDER BY i.name ASC, i.item_id ASC"
+    )
+    return query_all(sql, tuple(params))
+
+
+def create_inventory_item(
+    name: str,
+    quantity_available: int,
+    organizer_id: int,
+    requested_item_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Create a shared hardware item with a unique 6-digit item_id."""
+    clean_name = name.strip()
+    if not clean_name or len(clean_name) > 120:
+        raise ValueError("Item name is required (max 120 characters).")
+    if quantity_available < 0:
+        raise ValueError("Quantity available cannot be negative.")
+    if requested_item_id is not None and not (100000 <= requested_item_id <= 999999):
+        raise ValueError("Item ID must be a 6-digit number between 100000 and 999999.")
+
+    try:
+        with db_cursor(commit=True) as cur:
+            if requested_item_id is not None:
+                if _exists(cur, "SELECT 1 FROM `Inventory_Item` WHERE item_id = %s LIMIT 1", (requested_item_id,)):
+                    raise ValueError(f"Item ID {requested_item_id} already exists.")
+                item_id = requested_item_id
+            else:
+                item_id = generate_unique_item_id(cur)
+            cur.execute(
+                "INSERT INTO `Inventory_Item` (item_id, name, quantity_available, organizer_id) VALUES (%s, %s, %s, %s)",
+                (item_id, clean_name, quantity_available, organizer_id),
+            )
+    except pymysql.err.IntegrityError as exc:
+        raise ValueError("Item ID already exists or organizer account is invalid.") from exc
+    return {"item_id": item_id, "name": clean_name, "quantity_available": quantity_available, "organizer_id": organizer_id}
+
+
+def get_inventory_item(item_id: int) -> Optional[Dict[str, Any]]:
+    """Fetch a single Inventory_Item row by item_id."""
+    return query_one(
+        "SELECT item_id, name, quantity_available, organizer_id FROM `Inventory_Item` WHERE item_id = %s LIMIT 1",
+        (item_id,),
+    )
+
+
+def update_inventory_item(
+    item_id: int,
+    organizer_id: int,
+    name: Optional[str] = None,
+    quantity_available: Optional[int] = None,
+) -> bool:
+    """Update a hardware item's name and/or quantity_available if owned by organizer_id."""
+    if quantity_available is not None and quantity_available < 0:
+        raise ValueError("Quantity available cannot be negative.")
+    clean_name = name.strip() if name is not None else None
+    if clean_name is not None and (not clean_name or len(clean_name) > 120):
+        raise ValueError("Item name is required (max 120 characters).")
+
+    updates, params = [], []
+    if clean_name is not None:
+        updates.append("name = %s")
+        params.append(clean_name)
+    if quantity_available is not None:
+        updates.append("quantity_available = %s")
+        params.append(quantity_available)
+    if not updates:
+        return False
+
+    with db_cursor(commit=True) as cur:
+        row = _require_owned(
+            cur,
+            "SELECT organizer_id FROM `Inventory_Item` WHERE item_id = %s LIMIT 1",
+            item_id,
+            organizer_id,
+            "You can only edit hardware items you added.",
+        )
+        if not row:
+            return False
+        cur.execute(
+            f"UPDATE `Inventory_Item` SET {', '.join(updates)} WHERE item_id = %s AND organizer_id = %s",
+            tuple(params + [item_id, organizer_id]),
+        )
+        return cur.rowcount > 0
+
+
+def delete_inventory_item(item_id: int, organizer_id: int) -> bool:
+    """Remove a hardware item by its unique item_id if owned by organizer_id."""
+    with db_cursor(commit=True) as cur:
+        row = _require_owned(
+            cur,
+            "SELECT organizer_id FROM `Inventory_Item` WHERE item_id = %s LIMIT 1",
+            item_id,
+            organizer_id,
+            "You can only delete hardware items you added.",
+        )
+        if not row:
+            return False
+        cur.execute(
+            "DELETE FROM `Inventory_Item` WHERE item_id = %s AND organizer_id = %s",
+            (item_id, organizer_id),
+        )
+        return cur.rowcount > 0
+===== nidhi\queries\__init__.py =====
+from db import get_db
+from queries.auth_db import (
+    ROLE_EXTRA_COLUMNS,
+    ROLE_ID_COLUMNS,
+    ROLE_PK_COLUMNS,
+    ROLE_TABLES,
+    create_user_with_role,
+    find_user_by_role_and_identifier,
+    list_participants,
+)
+from queries.borrows_db import (
+    approve_borrow_request,
+    cancel_borrow_request,
+    checkin_inventory_item,
+    list_borrows,
+    reject_borrow_request,
+    request_borrow_item,
+)
+from queries.connection import (
+    db_cursor,
+    execute_write,
+    generate_random_6_digit_id,
+    generate_unique_item_id,
+    generate_unique_user_id,
+    get_connection,
+    hash_password,
+    query_all,
+    query_one,
+)
+from queries.events_db import (
+    attend_session,
+    create_session,
+    delete_session,
+    leave_session,
+    list_sessions,
+    list_sponsors,
+    list_venues,
+    update_session,
+)
+from queries.home_db import get_role_view
+from queries.inventory_db import (
+    create_inventory_item,
+    delete_inventory_item,
+    get_inventory_item,
+    list_inventory_items,
+    update_inventory_item,
+)

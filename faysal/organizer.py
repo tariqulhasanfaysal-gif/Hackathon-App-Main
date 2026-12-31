@@ -61,3 +61,51 @@ def organizer_create_user():
         return jsonify({"error": "Email, judge ID, or volunteer ID already exists"}), 409
     finally:
         conn.close()
+@organizer_bp.route("/api/organizer/directory", methods=["GET"])
+def organizer_directory():
+    if "user_id" not in session:
+        return jsonify({"error": "Login required"}), 401
+    if session.get("role") != "organizer":
+        return jsonify({"error": "Organizer access required"}), 403
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT j.user_id, u.full_name, u.email, j.judge_id, j.qualification
+                FROM `Judge` j
+                JOIN `User` u ON j.user_id = u.id
+                ORDER BY u.full_name ASC
+                """
+            )
+            judges = cur.fetchall()
+
+            cur.execute(
+                """
+                SELECT v.user_id, u.full_name, u.email, v.volunteer_id
+                FROM `Volunteer` v
+                JOIN `User` u ON v.user_id = u.id
+                ORDER BY u.full_name ASC
+                """
+            )
+            volunteers = cur.fetchall()
+
+            cur.execute(
+                """
+                SELECT p.user_id, u.full_name, u.email, p.institution, t.name AS team_name
+                FROM `Participant` p
+                JOIN `User` u ON p.user_id = u.id
+                LEFT JOIN `Team` t ON p.team_id = t.team_id
+                ORDER BY u.full_name ASC
+                """
+            )
+            participants = cur.fetchall()
+
+        return jsonify({
+            "judges": judges,
+            "volunteers": volunteers,
+            "participants": participants,
+        }), 200
+    finally:
+        conn.close()

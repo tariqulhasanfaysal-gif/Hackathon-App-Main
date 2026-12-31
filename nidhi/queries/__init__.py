@@ -1,5 +1,5 @@
 from db import get_db
-from queries.auth_db import (
+from .auth_db import (
     ROLE_EXTRA_COLUMNS,
     ROLE_ID_COLUMNS,
     ROLE_PK_COLUMNS,
@@ -8,7 +8,7 @@ from queries.auth_db import (
     find_user_by_role_and_identifier,
     list_participants,
 )
-from queries.borrows_db import (
+from .borrows_db import (
     approve_borrow_request,
     cancel_borrow_request,
     checkin_inventory_item,
@@ -16,7 +16,7 @@ from queries.borrows_db import (
     reject_borrow_request,
     request_borrow_item,
 )
-from queries.connection import (
+from .connection import (
     db_cursor,
     execute_write,
     generate_random_6_digit_id,
@@ -27,7 +27,7 @@ from queries.connection import (
     query_all,
     query_one,
 )
-from queries.events_db import (
+from .events_db import (
     attend_session,
     create_session,
     delete_session,
@@ -37,8 +37,8 @@ from queries.events_db import (
     list_venues,
     update_session,
 )
-from queries.home_db import get_role_view
-from queries.inventory_db import (
+from .home_db import get_role_view
+from .inventory_db import (
     create_inventory_item,
     delete_inventory_item,
     get_inventory_item,

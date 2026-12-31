@@ -2,7 +2,7 @@ from typing import Any, Dict, List, Optional
 
 import pymysql
 
-from queries.connection import _exists, db_cursor, generate_unique_user_id, hash_password, query_all
+from .connection import _exists, db_cursor, generate_unique_user_id, hash_password, query_all
 
 ROLE_TABLES = {
     "participant": "Participant",

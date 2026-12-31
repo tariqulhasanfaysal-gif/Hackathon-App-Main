@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Optional
 
 import pymysql
 
-from queries.connection import _exists, _require_owned, db_cursor, execute_write, query_all
+from .connection import _exists, _require_owned, db_cursor, execute_write, query_all
 
 
 def _format_datetime_for_db(raw: Optional[str]) -> Optional[str]:
@@ -113,8 +113,8 @@ def list_sessions(
         "(SELECT COUNT(*) FROM `Attends` a WHERE a.session_id = s.session_id) AS attendee_count, "
         f"{attending_expr} "
         "FROM `Session` s "
-        "JOIN `Organizer` o ON o.Organizer_id = s.organizer_id "
-        "JOIN `User` u ON u.id = o.Organizer_id "
+        "JOIN `Organizer` o ON o.user_id = s.organizer_id "
+        "JOIN `User` u ON u.id = o.user_id "
         "LEFT JOIN `Venue_Area` v ON v.venue_id = s.venue_id "
         "LEFT JOIN `Sponsor` sp ON sp.sponsor_id = s.sponsor_id "
         f"{where}ORDER BY s.start_at IS NULL ASC, s.start_at ASC, s.session_id DESC"
