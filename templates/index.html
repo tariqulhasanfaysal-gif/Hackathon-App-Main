@@ -1,587 +1,2124 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Hackathon Portal</title>
   <style>
-    * { box-sizing: border-box; }
+    :root {
+      --bg: #0b1120;
+      --surface: #131c31;
+      --surface-2: #1c2842;
+      --border: #263554;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #6366f1;
+      --accent-hover: #4f46e5;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: system-ui, -apple-system, sans-serif;
-      background: #fafafa;
-      color: #111;
-      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
     }
 
-    /* Top Navigation Bar (shown when logged in) */
-    nav {
-      display: none;
-      justify-content: space-between;
+    /* Header & Nav */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 28px;
+      display: flex;
       align-items: center;
-      background: #fff;
-      border-bottom: 1px solid #e5e5e5;
-      padding: 12px 24px;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 50;
     }
-    .nav-left { display: flex; align-items: center; gap: 12px; }
-    .brand { font-weight: 600; font-size: 15px; margin-right: 4px; }
-    .nav-btn {
-      background: none;
-      border: none;
-      color: #555;
+    .brand {
+      font-size: 1.1rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .brand span { color: var(--accent); }
+    .user-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.88rem; }
+
+    nav {
+      background: #0f172a;
+      border-bottom: 1px solid var(--border);
+      padding: 8px 28px;
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+    }
+    .tab-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      padding: 8px 14px;
+      border-radius: 8px;
       cursor: pointer;
-      font-size: 14px;
-      padding: 6px 10px;
-      border-radius: 6px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      white-space: nowrap;
+      transition: background 0.15s, color 0.15s;
     }
-    .nav-btn.active { background: #111; color: #fff; }
-    .nav-right { display: flex; align-items: center; gap: 12px; font-size: 13px; color: #555; }
+    .tab-btn:hover { color: var(--text); background: var(--surface); }
+    .tab-btn.active { background: var(--accent); color: #fff; }
 
-    /* Centered Page Container */
-    main { max-width: 540px; margin: 48px auto; padding: 0 16px; }
-    .page { display: none; }
-    .page.active { display: block; }
+    main { max-width: 1200px; margin: 28px auto; padding: 0 20px 64px; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
 
-    /* Minimal Card & Form Controls */
-    .card {
-      background: #fff;
-      border: 1px solid #e5e5e5;
+    /* Auth Shell */
+    .auth-shell {
+      min-height: calc(100vh - 140px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px 0;
+    }
+    .auth-card {
+      width: 100%;
+      max-width: 450px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.35);
+    }
+    .auth-header { text-align: center; margin-bottom: 22px; }
+    .auth-header h1 { font-size: 1.35rem; font-weight: 700; margin-bottom: 4px; }
+    .auth-header p { color: var(--muted); font-size: 0.88rem; }
+    .auth-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: var(--bg);
+      border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 24px;
-      margin-bottom: 16px;
+      padding: 4px;
+      margin-bottom: 22px;
+      gap: 4px;
     }
-    h2 { margin: 0 0 16px; font-size: 20px; font-weight: 600; }
-    h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
+    .auth-tab {
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      padding: 9px;
+      border-radius: 7px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .auth-tab.active { background: var(--accent); color: #fff; }
+
+    /* Grids & Cards */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 18px;
+      align-items: start;
+      margin-bottom: 18px;
+    }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .quick-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-top: 14px;
+    }
+    .quick-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      cursor: pointer;
+      text-align: left;
+      transition: border-color 0.15s, transform 0.15s;
+    }
+    .quick-card:hover { border-color: var(--accent); transform: translateY(-2px); background: var(--surface-2); }
+    .quick-card strong { display: block; font-size: 0.95rem; color: var(--text); margin-bottom: 4px; }
+    .quick-card span { font-size: 0.82rem; color: var(--muted); font-weight: 400; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin-bottom: 18px;
+    }
+    .grid > .card { margin-bottom: 0; }
+    .card h2 {
+      font-size: 1.05rem;
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .card h3 { font-size: 0.92rem; color: var(--muted); margin: 14px 0 8px; }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+    .stat-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .stat-value { font-size: 1.5rem; font-weight: 700; margin-top: 4px; }
+
+    /* Forms & Buttons */
+    .form-row { display: flex; flex-wrap: wrap; gap: 12px; }
+    .field { flex: 1; min-width: 155px; display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+    .form-row.inline { align-items: flex-end; }
+    .form-row.inline .field { margin-bottom: 0; }
+    label { font-size: 0.8rem; color: var(--muted); font-weight: 600; }
     input, select {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 9px 12px;
+      border-radius: 8px;
+      font-size: 0.9rem;
       width: 100%;
-      padding: 9px 11px;
-      margin-bottom: 10px;
-      border: 1px solid #d4d4d4;
-      border-radius: 6px;
-      font-size: 14px;
+      transition: border-color 0.15s;
     }
-    button.primary {
-      width: 100%;
-      padding: 10px;
-      background: #111;
+    input:focus, select:focus { outline: none; border-color: var(--accent); }
+
+    button {
+      background: var(--accent);
       color: #fff;
       border: none;
-      border-radius: 6px;
-      font-size: 14px;
+      padding: 9px 16px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 600;
       cursor: pointer;
+      transition: background 0.15s;
     }
-    button.primary:hover { background: #333; }
-    button.small {
-      padding: 6px 12px;
-      background: #fff;
-      border: 1px solid #d4d4d4;
-      border-radius: 6px;
-      font-size: 12px;
-      cursor: pointer;
-    }
-    button.small:hover { background: #f3f3f3; }
+    button:hover { background: var(--accent-hover); }
+    .btn-block { width: 100%; padding: 10px 16px; margin-top: 4px; }
+    .btn-sm { padding: 5px 10px; font-size: 0.78rem; border-radius: 6px; }
+    .btn-secondary { background: var(--surface-2); border: 1px solid var(--border); color: var(--text); }
+    .btn-secondary:hover { background: #263554; }
+    .btn-success { background: var(--success); }
+    .btn-success:hover { background: #059669; }
+    .btn-warning { background: var(--warning); color: #111827; }
+    .btn-warning:hover { background: #d97706; }
+    .btn-danger { background: var(--danger); }
+    .btn-danger:hover { background: #dc2626; }
 
-    .switch-link {
-      text-align: center;
-      margin-top: 14px;
-      font-size: 13px;
-      color: #666;
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    th {
+      color: var(--muted);
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      background: rgba(11, 17, 32, 0.45);
     }
-    .switch-link a { color: #111; font-weight: 500; cursor: pointer; text-decoration: underline; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: rgba(255, 255, 255, 0.02); }
 
-    /* Status Message Banner */
-    #msg {
-      display: none;
-      padding: 10px 14px;
-      border-radius: 6px;
-      font-size: 13px;
-      margin-bottom: 16px;
+    /* Badges & Chips */
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      background: var(--surface-2);
+      color: var(--text);
     }
-    #msg.ok { display: block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
-    #msg.err { display: block; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+    .badge-accent { background: rgba(99, 102, 241, 0.2); color: #a5b4fc; }
+    .badge-success { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+    .badge-warning { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+    .badge-danger { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
 
-    /* Clean Lists */
-    .list-item {
-      display: flex;
-      justify-content: space-between;
+    .lang-chip {
+      display: inline-flex;
       align-items: center;
-      gap: 12px;
-      padding: 10px 0;
-      border-bottom: 1px solid #f0f0f0;
-      font-size: 14px;
+      gap: 5px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      margin: 2px 4px 2px 0;
     }
-    .list-item:last-child { border-bottom: none; }
-    .muted { color: #777; font-size: 12px; word-break: break-all; }
-    .muted a { color: #333; }
-    .score-row { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
-    .score-row input { width: 110px; margin: 0; }
+    .lang-chip button {
+      background: transparent;
+      color: var(--danger);
+      padding: 0 2px;
+      font-size: 0.85rem;
+      line-height: 1;
+    }
+
+    .actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+    .hidden { display: none !important; }
+    a { color: #818cf8; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* Toast */
+    #toast {
+      position: fixed;
+      bottom: 22px;
+      right: 22px;
+      padding: 12px 18px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      max-width: 380px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(10px);
+      transition: 0.2s ease;
+      z-index: 999;
+    }
+    #toast.show { opacity: 1; transform: translateY(0); }
+    #toast.ok { background: var(--success); color: #fff; }
+    #toast.err { background: var(--danger); color: #fff; }
   </style>
 </head>
 <body>
 
-  <!-- TOP BAR (HIDDEN UNTIL LOGGED IN) -->
-  <nav id="navbar">
-    <div class="nav-left">
-      <span class="brand">Hackathon</span>
-      <button id="tab-teams" class="nav-btn" onclick="openPage('page-teams')" style="display:none;">Teams</button>
-      <button id="tab-projects" class="nav-btn" onclick="openPage('page-projects')" style="display:none;">Projects</button>
-      <button id="tab-organizer" class="nav-btn" onclick="openPage('page-organizer')" style="display:none;">Add Staff</button>
-      <button id="tab-judge" class="nav-btn" onclick="openPage('page-judge')" style="display:none;">Judge</button>
-      <button id="tab-leaderboard" class="nav-btn" onclick="openPage('page-leaderboard')" style="display:none;">Leaderboard</button>
-      <button id="tab-home" class="nav-btn" onclick="openPage('page-home')" style="display:none;">Home</button>
-    </div>
-    <div class="nav-right">
-      <span id="nav-user"></span>
-      <button class="small" onclick="logout()">Logout</button>
-    </div>
-  </nav>
+<header>
+  <div class="brand"><span>//</span> Hackathon Portal</div>
+  <div class="user-bar" id="userBar">
+    <span class="muted">Not signed in</span>
+  </div>
+</header>
 
-  <main>
-    <div id="msg"></div>
+<nav id="mainNav" class="hidden">
+  <button class="tab-btn active" data-tab="auth" onclick="switchTab('auth')">Overview</button>
+  <button class="tab-btn" data-tab="teams" onclick="switchTab('teams')">Teams &amp; Projects</button>
+  <button class="tab-btn" data-tab="judging" onclick="switchTab('judging')">Judging &amp; Awards</button>
+  <button class="tab-btn" data-tab="events" onclick="switchTab('events')">Events &amp; Hardware</button>
+  <button class="tab-btn" data-tab="venues" onclick="switchTab('venues')">Venues &amp; Shifts</button>
+  <button class="tab-btn" data-tab="budget" onclick="switchTab('budget')">Sponsors &amp; Budget</button>
+  <button class="tab-btn" data-tab="incidents" onclick="switchTab('incidents')">Incidents</button>
+  <button class="tab-btn" data-tab="staff" onclick="switchTab('staff')">Staff &amp; Admin</button>
+</nav>
 
-    <!-- PAGE 1: LOGIN -->
-    <section id="page-login" class="page active">
+<main>
+  <!-- ==================== TAB 1: AUTH & OVERVIEW ==================== -->
+  <section id="tab-auth" class="tab-panel active">
+    <div id="loggedOutView" class="auth-shell">
+      <div class="auth-card">
+        <div class="auth-header">
+          <h1>Welcome to Hackathon Portal</h1>
+          <p>Sign in with your account or register to get started</p>
+        </div>
+
+        <div class="auth-tabs">
+          <button type="button" class="auth-tab active" id="authModeSignIn" onclick="setAuthMode('signin')">Sign In</button>
+          <button type="button" class="auth-tab" id="authModeRegister" onclick="setAuthMode('register')">Register</button>
+        </div>
+
+        <!-- Sign In Form -->
+        <form id="signInForm" onsubmit="handleLogin(event)">
+          <div class="field">
+            <label for="loginEmail">Email</label>
+            <input type="email" id="loginEmail" required placeholder="you@example.com" />
+          </div>
+          <div class="field">
+            <label for="loginPassword">Password</label>
+            <input type="password" id="loginPassword" required placeholder="Enter your password" />
+          </div>
+          <button type="submit" class="btn-block">Sign In</button>
+        </form>
+
+        <!-- Register Form -->
+        <form id="registerForm" class="hidden" onsubmit="handleRegister(event)">
+          <div class="form-row">
+            <div class="field">
+              <label for="regRole">Role</label>
+              <select id="regRole" onchange="toggleRegFields()">
+                <option value="Participant">Participant</option>
+                <option value="Organizer">Organizer</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="regName">Full Name</label>
+              <input type="text" id="regName" required placeholder="Jane Doe" />
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label for="regEmail">Email</label>
+              <input type="email" id="regEmail" required placeholder="jane@uni.edu" />
+            </div>
+            <div class="field">
+              <label for="regPassword">Password</label>
+              <input type="password" id="regPassword" required placeholder="Create password" />
+            </div>
+          </div>
+          <div id="regParticipantFields" class="form-row">
+            <div class="field">
+              <label for="regPhone">Phone Number</label>
+              <input type="text" id="regPhone" required placeholder="017XXXXXXXX" />
+            </div>
+            <div class="field">
+              <label for="regInstitution">Institution</label>
+              <input type="text" id="regInstitution" required placeholder="University / Org" />
+            </div>
+          </div>
+          <div id="regOrganizerFields" class="field hidden">
+            <label for="regDepartment">Department (optional)</label>
+            <input type="text" id="regDepartment" placeholder="Operations / Logistics" />
+          </div>
+          <button type="submit" class="btn-block">Create Account</button>
+        </form>
+      </div>
+    </div>
+
+    <div id="loggedInView" class="hidden">
       <div class="card">
-        <h2>Sign in</h2>
-        <input id="l_email" placeholder="Email">
-        <input id="l_pass" type="password" placeholder="Password">
-        <button class="primary" onclick="login()">Login</button>
-        <div class="switch-link">
-          No account? <a onclick="openPage('page-register')">Register</a>
+        <h2>Welcome, <span id="dashName"></span></h2>
+        <div class="stats-grid" id="dashSummary"></div>
+        <h3>Quick Access</h3>
+        <div class="quick-grid" id="quickLinks"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 2: TEAMS & PROJECTS ==================== -->
+  <section id="tab-teams" class="tab-panel">
+    <div id="participantTeamControls" class="grid hidden">
+      <div class="card">
+        <h2>Create a Team</h2>
+        <p class="muted" style="margin-bottom:12px;">Creating a team makes you Team LEAD (if you are not already in a team).</p>
+        <form onsubmit="handleCreateTeam(event)">
+          <div class="field">
+            <label>Team Name</label>
+            <input type="text" id="newTeamName" required placeholder="e.g. Byte Builders" />
+          </div>
+          <button type="submit">Create Team</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Create Team Project</h2>
+        <p class="muted" style="margin-bottom:12px;">Register your team's project, then tag its programming languages below.</p>
+        <form onsubmit="handleCreateProject(event)">
+          <div class="field">
+            <label>Project Title</label>
+            <input type="text" id="newProjectTitle" required placeholder="e.g. Smart Campus Assistant" />
+          </div>
+          <button type="submit">Create Project</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Teams <button class="btn-sm btn-secondary" onclick="loadTeamsAndProjects()">Refresh</button></h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>ID</th><th>Team Name</th><th>Action</th></tr>
+            </thead>
+            <tbody id="teamsTable"></tbody>
+          </table>
         </div>
       </div>
-    </section>
 
-    <!-- PAGE 2: REGISTER -->
-    <section id="page-register" class="page">
       <div class="card">
-        <h2>Create account</h2>
-        <select id="r_role" onchange="toggleRegFields()">
-          <option value="Participant">Participant</option>
-          <option value="Organizer">Organizer</option>
-        </select>
-        <input id="r_name" placeholder="Full name">
-        <input id="r_email" placeholder="Email">
-        <input id="r_pass" type="password" placeholder="Password">
-        <div id="r_part_fields">
-          <input id="r_phone" placeholder="Phone number">
-          <input id="r_inst" placeholder="Institution">
+        <h2>Projects &amp; Languages</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>ID</th><th>Project</th><th>Team</th><th>Languages</th></tr>
+            </thead>
+            <tbody id="projectsTable"></tbody>
+          </table>
         </div>
-        <div id="r_org_fields" style="display:none;">
-          <select id="r_dept">
-            <option value="Tech">Tech</option>
-            <option value="Logistics">Logistics</option>
-            <option value="Sponsorship">Sponsorship</option>
-            <option value="Marketing">Marketing</option>
-            <option value="Operations">Operations</option>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 3: JUDGING & AWARDS ==================== -->
+  <section id="tab-judging" class="tab-panel">
+    <div id="participantSubmitCard" class="card hidden">
+      <h2>Submit Project Repository</h2>
+      <form onsubmit="handleCreateSubmission(event)" class="form-row inline">
+        <div class="field">
+          <label>Repository URL</label>
+          <input type="url" id="subRepoUrl" required placeholder="https://github.com/team/project" />
+        </div>
+        <button type="submit">Submit Project</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Project Submissions <button class="btn-sm btn-secondary" onclick="loadJudgingAndAwards()">Refresh</button></h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th><th>Project</th><th>Team</th><th>Repository</th><th>Judges</th><th>Avg Score</th>
+              <th id="judgeScoreHeader" class="hidden">Your Score (0–100)</th>
+            </tr>
+          </thead>
+          <tbody id="submissionsTable"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Live Leaderboard</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Rank</th><th>Team</th><th>Project</th><th>Judges Scored</th><th>Average Score</th></tr>
+          </thead>
+          <tbody id="leaderboardTable"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="organizerAwardControls" class="grid hidden">
+      <div class="card">
+        <h2>Declare Award</h2>
+        <form onsubmit="handleCreateAward(event)">
+          <div class="field">
+            <label>Award Name</label>
+            <input type="text" id="awardName" required placeholder="Best AI Hack" />
+          </div>
+          <div class="field">
+            <label>Winning Team</label>
+            <select id="awardTeamId" required></select>
+          </div>
+          <button type="submit">Declare Award</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Assign Judge to Award</h2>
+        <form onsubmit="handleAssignAwardJudge(event)">
+          <div class="field">
+            <label>Award</label>
+            <select id="assignAwardId" required></select>
+          </div>
+          <div class="field">
+            <label>Judge</label>
+            <select id="assignJudgeId" required></select>
+          </div>
+          <button type="submit">Assign Judge</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Issue Certificate</h2>
+        <form onsubmit="handleIssueCertificate(event)">
+          <div class="field">
+            <label>Participant</label>
+            <select id="certParticipantId" required></select>
+          </div>
+          <button type="submit">Issue Certificate</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Awards</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>ID</th><th>Award</th><th>Team</th><th>Judges</th></tr>
+            </thead>
+            <tbody id="awardsTable"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" id="certificatesCard">
+        <h2>Certificates</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Cert ID</th><th>Participant</th></tr>
+            </thead>
+            <tbody id="certificatesTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 4: EVENTS & HARDWARE ==================== -->
+  <section id="tab-events" class="tab-panel">
+    <div id="organizerEventCard" class="card hidden">
+      <h2 id="eventFormTitle">Create Event / Session</h2>
+      <form onsubmit="handleSaveSession(event)">
+        <input type="hidden" id="editSessionId" value="" />
+        <div class="form-row">
+          <div class="field">
+            <label>Event Title *</label>
+            <input type="text" id="evTitle" required maxlength="150" placeholder="Opening Keynote / IoT Workshop" />
+          </div>
+          <div class="field">
+            <label>Start Date &amp; Time (blank = TBA)</label>
+            <input type="datetime-local" id="evStartAt" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label>Existing Venue (optional)</label>
+            <select id="evVenueId"></select>
+          </div>
+          <div class="field">
+            <label>Or New Venue Name</label>
+            <input type="text" id="evNewVenue" maxlength="120" placeholder="Leave blank if selected above" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label>Existing Sponsor (optional)</label>
+            <select id="evSponsorId"></select>
+          </div>
+          <div class="field">
+            <label>Or New Sponsor Name</label>
+            <input type="text" id="evNewSponsor" maxlength="120" placeholder="Leave blank if selected above" />
+          </div>
+        </div>
+        <div class="actions">
+          <button type="submit" id="evSubmitBtn">Create Event</button>
+          <button type="button" class="btn-secondary hidden" id="evCancelEditBtn" onclick="resetSessionForm()">Cancel Edit</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>
+        Events &amp; Sessions
+        <div class="actions">
+          <input type="text" id="evSearch" placeholder="Search events..." style="width:200px;" oninput="loadEventsAndHardware()" />
+          <button class="btn-sm btn-secondary" onclick="loadEventsAndHardware()">Refresh</button>
+        </div>
+      </h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th><th>Title</th><th>Starts At</th><th>Venue</th><th>Sponsor</th><th>Organizer</th><th>Attendees</th><th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="sessionsTable"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="organizerInventoryCard" class="card hidden">
+      <h2>Add Hardware Inventory Item</h2>
+      <form onsubmit="handleCreateItem(event)" class="form-row inline">
+        <div class="field">
+          <label>Item Name *</label>
+          <input type="text" id="invName" required maxlength="120" placeholder="ESP32 / Arduino Uno / Sensor Kit" />
+        </div>
+        <div class="field" style="max-width:160px;">
+          <label>Quantity Available *</label>
+          <input type="number" id="invQty" required min="0" value="10" />
+        </div>
+        <div class="field" style="max-width:190px;">
+          <label>6-Digit Item ID (optional)</label>
+          <input type="text" id="invItemId" placeholder="Auto-generated" />
+        </div>
+        <button type="submit">Add Item</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>
+        Shared Hardware Inventory
+        <div class="actions">
+          <input type="text" id="invSearch" placeholder="Search hardware..." style="width:200px;" oninput="loadInventory()" />
+          <button class="btn-sm btn-secondary" onclick="loadInventory()">Refresh</button>
+        </div>
+      </h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Item ID</th><th>Item Name</th><th>Available</th><th>Borrowed</th><th>Organizer</th><th>Action</th></tr>
+          </thead>
+          <tbody id="inventoryTable"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="participantBorrowCard" class="card hidden">
+      <h2>Request Hardware for an Event You Attend</h2>
+      <p class="muted" style="margin-bottom:12px;">Click <strong>Attend</strong> on an event above, then choose that event below to request its organizer's available hardware.</p>
+      <form onsubmit="handleRequestBorrow(event)" class="form-row inline">
+        <div class="field">
+          <label>Attending Event</label>
+          <select id="borrowSessionSelect" onchange="loadBorrowableItems()" required></select>
+        </div>
+        <div class="field">
+          <label>Hardware Item</label>
+          <select id="borrowItemSelect" required></select>
+        </div>
+        <div class="field" style="max-width:110px;">
+          <label>Quantity</label>
+          <input type="number" id="borrowQty" min="1" value="1" required />
+        </div>
+        <button type="submit">Request Borrow</button>
+      </form>
+    </div>
+
+    <div id="borrowsCard" class="card hidden">
+      <h2>Hardware Borrow Requests <button class="btn-sm btn-secondary" onclick="loadBorrows()">Refresh</button></h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Participant</th><th>Event</th><th>Item</th><th>Qty</th><th>Status</th><th>Requested</th><th>Action</th></tr>
+          </thead>
+          <tbody id="borrowsTable"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 5: VENUES & SHIFTS ==================== -->
+  <section id="tab-venues" class="tab-panel">
+    <div id="organizerVenueControls" class="grid hidden">
+      <div class="card">
+        <h2>Add Venue Area</h2>
+        <form onsubmit="handleCreateVenue(event)">
+          <div class="field">
+            <label>Venue Name</label>
+            <input type="text" id="newVenueName" required maxlength="120" placeholder="Main Auditorium / Lab 402" />
+          </div>
+          <button type="submit">Create Venue</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Book Venue for Team</h2>
+        <form onsubmit="handleCreateBooking(event)">
+          <div class="form-row">
+            <div class="field">
+              <label>Team</label>
+              <select id="bookingTeamId" required></select>
+            </div>
+            <div class="field">
+              <label>Venue</label>
+              <select id="bookingVenueId" required></select>
+            </div>
+          </div>
+          <div class="field">
+            <label>Start Time</label>
+            <input type="datetime-local" id="bookingStartAt" required />
+          </div>
+          <button type="submit">Create Booking</button>
+        </form>
+      </div>
+    </div>
+
+    <div id="checkinCard" class="card hidden">
+      <h2>Team Venue Check-In / Check-Out</h2>
+      <div class="form-row inline">
+        <div class="field">
+          <label>Team</label>
+          <select id="occTeamId"></select>
+        </div>
+        <div class="field">
+          <label>Venue</label>
+          <select id="occVenueId"></select>
+        </div>
+        <button class="btn-success" onclick="handleOccupy('checkin')">Check In</button>
+        <button class="btn-warning" onclick="handleOccupy('checkout')">Check Out</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Venue Bookings <button class="btn-sm btn-secondary" onclick="loadVenuesAndShifts()">Refresh</button></h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>ID</th><th>Venue</th><th>Team</th><th>Start At</th><th>Organizer</th><th>Action</th></tr>
+            </thead>
+            <tbody id="bookingsTable"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Venue Occupancy Log</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Team</th><th>Venue</th><th>Check-In</th><th>Check-Out</th></tr>
+            </thead>
+            <tbody id="occupiesTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div id="organizerShiftCard" class="card hidden">
+      <h2>Manage Volunteer Shifts</h2>
+      <div class="grid" style="margin-bottom:0;">
+        <form onsubmit="handleCreateShift(event)">
+          <h3>Create New Shift</h3>
+          <div class="form-row inline">
+            <div class="field">
+              <label>Volunteer Capacity</label>
+              <input type="number" id="shiftCapacity" min="1" value="5" required />
+            </div>
+            <button type="submit">Create Shift</button>
+          </div>
+        </form>
+        <div>
+          <h3>Assign / Remove Volunteer</h3>
+          <div class="form-row inline">
+            <div class="field">
+              <label>Shift</label>
+              <select id="assignShiftId"></select>
+            </div>
+            <div class="field">
+              <label>Volunteer</label>
+              <select id="assignVolunteerId"></select>
+            </div>
+            <button class="btn-success btn-sm" onclick="handleOrgShiftAssign('POST')">Assign</button>
+            <button class="btn-danger btn-sm" onclick="handleOrgShiftAssign('DELETE')">Remove</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Volunteer Shifts</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Shift ID</th><th>Capacity</th><th>Assigned</th><th>Spots Left</th><th>Volunteers</th><th>Action</th></tr>
+          </thead>
+          <tbody id="shiftsTable"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 6: SPONSORS & BUDGET ==================== -->
+  <section id="tab-budget" class="tab-panel">
+    <div id="organizerBudgetSection" class="hidden">
+      <div class="stats-grid" id="budgetStats"></div>
+
+      <div class="grid">
+        <div class="card">
+          <h2>Add Sponsor</h2>
+          <form onsubmit="handleAddSponsor(event)">
+            <div class="field">
+              <label>Sponsor Name</label>
+              <input type="text" id="sponsorName" required placeholder="TechCorp Global" />
+            </div>
+            <button type="submit">Add Sponsor</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>Record Contribution</h2>
+          <form onsubmit="handleAddContribution(event)">
+            <div class="field">
+              <label>Sponsor</label>
+              <select id="contribSponsorId" required></select>
+            </div>
+            <div class="field">
+              <label>Amount</label>
+              <input type="number" id="contribAmount" step="0.01" min="0.01" required placeholder="5000.00" />
+            </div>
+            <button type="submit" class="btn-success">Record Contribution</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>Record Expense</h2>
+          <form onsubmit="handleAddExpense(event)">
+            <div class="field">
+              <label>Expense Amount</label>
+              <input type="number" id="expenseAmount" step="0.01" min="0.01" required placeholder="750.00" />
+            </div>
+            <button type="submit" class="btn-danger">Record Expense</button>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Sponsors <button class="btn-sm btn-secondary" onclick="loadBudgetAndSponsors()">Refresh</button></h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>ID</th><th>Sponsor</th><th>Total Contributed</th></tr>
+            </thead>
+            <tbody id="sponsorsTable"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card hidden" id="expensesCard">
+        <h2>Recorded Expenses</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Expense ID</th><th>Amount</th><th>Organizer ID</th></tr>
+            </thead>
+            <tbody id="expensesTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 7: INCIDENTS ==================== -->
+  <section id="tab-incidents" class="tab-panel">
+    <div id="reportIncidentCard" class="card hidden">
+      <h2>Report an Incident</h2>
+      <form onsubmit="handleReportIncident(event)" class="form-row inline">
+        <div class="field">
+          <label>Severity</label>
+          <select id="incidentSeverity">
+            <option value="Low">Low</option>
+            <option value="Medium">Medium</option>
+            <option value="High">High</option>
+            <option value="Critical">Critical</option>
           </select>
         </div>
-        <button class="primary" onclick="register()">Register</button>
-        <div class="switch-link">
-          Already have an account? <a onclick="openPage('page-login')">Sign in</a>
+        <button type="submit" class="btn-warning">Report Incident</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Incidents <button class="btn-sm btn-secondary" onclick="loadIncidents()">Refresh</button></h2>
+      <p id="incidentsHint" class="muted" style="margin-bottom:10px;"></p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>ID</th><th>Severity</th><th>Reported By</th><th>Role</th><th>Action</th></tr>
+          </thead>
+          <tbody id="incidentsTable"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 8: STAFF & ADMIN ==================== -->
+  <section id="tab-staff" class="tab-panel">
+    <div id="organizerStaffSection" class="hidden">
+      <div class="grid">
+        <div class="card">
+          <h2>Create Judge / Volunteer Account</h2>
+          <form onsubmit="handleCreateStaff(event)">
+            <div class="form-row">
+              <div class="field">
+                <label>Role</label>
+                <select id="staffRole" onchange="toggleStaffFields()">
+                  <option value="Judge">Judge</option>
+                  <option value="Volunteer">Volunteer</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Full Name</label>
+                <input type="text" id="staffName" required placeholder="Dr. Alan Turing" />
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="field">
+                <label>Email</label>
+                <input type="email" id="staffEmail" required placeholder="staff@hackathon.org" />
+              </div>
+              <div class="field">
+                <label>Password</label>
+                <input type="password" id="staffPassword" required placeholder="Temporary password" />
+              </div>
+            </div>
+            <div id="staffJudgeFields" class="form-row">
+              <div class="field">
+                <label>Judge Code (optional)</label>
+                <input type="text" id="staffJudgeId" placeholder="JDG-01" />
+              </div>
+              <div class="field">
+                <label>Qualification (optional)</label>
+                <input type="text" id="staffQualification" placeholder="Senior ML Engineer" />
+              </div>
+            </div>
+            <div id="staffVolunteerFields" class="field hidden">
+              <label>Volunteer Code (optional)</label>
+              <input type="text" id="staffVolunteerId" placeholder="VOL-01" />
+            </div>
+            <button type="submit">Create Staff Account</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>Judges &amp; Volunteers Directory <button class="btn-sm btn-secondary" onclick="loadStaffAndAdmin()">Refresh</button></h2>
+          <h3>Judges</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>ID</th><th>Name</th><th>Code</th><th>Qualification</th></tr></thead>
+              <tbody id="dirJudgesTable"></tbody>
+            </table>
+          </div>
+          <h3>Volunteers</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>ID</th><th>Name</th><th>Code</th><th>Email</th></tr></thead>
+              <tbody id="dirVolunteersTable"></tbody>
+            </table>
+          </div>
         </div>
       </div>
-    </section>
+    </div>
 
-    <!-- PAGE 3: TEAMS (PARTICIPANT) -->
-    <section id="page-teams" class="page">
-      <div class="card">
-        <h3>Create a Team</h3>
-        <input id="t_name" placeholder="Team name">
-        <button class="primary" onclick="createTeam()">Create Team</button>
-      </div>
-      <div class="card">
-        <h3>All Teams</h3>
-        <div id="teams-list" class="muted">Loading...</div>
-      </div>
-    </section>
+    <div id="adminSection" class="hidden">
+      <div class="stats-grid" id="adminCounts"></div>
 
-    <!-- PAGE 4: PROJECTS & SUBMISSIONS (PARTICIPANT WITH TEAM) -->
-    <section id="page-projects" class="page">
       <div class="card">
-        <h3>Create Your Team's Project</h3>
-        <input id="p_title" placeholder="Project title">
-        <button class="primary" onclick="createProject()">Create Project</button>
+        <h2>Add Another Admin</h2>
+        <form onsubmit="handleCreateAdmin(event)" class="form-row inline">
+          <div class="field">
+            <label>Full Name</label>
+            <input type="text" id="panelAdminName" required placeholder="Admin Name" />
+          </div>
+          <div class="field">
+            <label>Email</label>
+            <input type="email" id="panelAdminEmail" required placeholder="admin2@hackathon.org" />
+          </div>
+          <div class="field">
+            <label>Password</label>
+            <input type="password" id="panelAdminPassword" required placeholder="Password" />
+          </div>
+          <div class="field" style="max-width:150px;">
+            <label>Admin Code</label>
+            <input type="text" id="panelAdminCode" maxlength="30" placeholder="ADM-002" />
+          </div>
+          <button type="submit">Create Admin</button>
+        </form>
       </div>
-      <div class="card">
-        <h3>Submit Repository URL</h3>
-        <input id="s_repo" placeholder="https://github.com/team/project">
-        <button class="primary" onclick="createSubmission()">Submit Repository</button>
-      </div>
-      <div class="card">
-        <h3>All Projects</h3>
-        <div id="projects-list" class="muted">Loading...</div>
-      </div>
-      <div class="card">
-        <h3>All Submissions</h3>
-        <div id="submissions-list" class="muted">Loading...</div>
-      </div>
-    </section>
 
-    <!-- PAGE 5: ADD STAFF (ORGANIZER) -->
-    <section id="page-organizer" class="page">
       <div class="card">
-        <h2>Add Judge or Volunteer</h2>
-        <select id="o_role" onchange="toggleOrgFields()">
-          <option value="Judge">Judge</option>
-          <option value="Volunteer">Volunteer</option>
-        </select>
-        <input id="o_name" placeholder="Full name">
-        <input id="o_email" placeholder="Email">
-        <input id="o_pass" type="password" placeholder="Password">
-        <div id="o_judge_fields">
-          <input id="o_judge_id" placeholder="Judge ID (optional)">
-          <input id="o_qual" placeholder="Qualification">
+        <h2>All Users <button class="btn-sm btn-secondary" onclick="loadStaffAndAdmin()">Refresh</button></h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>ID</th><th>Full Name</th><th>Email</th><th>Role</th><th>Code</th><th>Action</th></tr>
+            </thead>
+            <tbody id="adminUsersTable"></tbody>
+          </table>
         </div>
-        <div id="o_vol_fields" style="display:none;">
-          <input id="o_vol_id" placeholder="Volunteer ID (optional)">
-        </div>
-        <button class="primary" onclick="createStaff()">Create Account</button>
       </div>
-    </section>
+    </div>
+  </section>
+</main>
 
-    <!-- PAGE 6: JUDGE SCORING -->
-    <section id="page-judge" class="page">
-      <div class="card">
-        <h2>Score Submissions (0–100)</h2>
-        <div id="judge-submissions-list" class="muted">Loading...</div>
-      </div>
-    </section>
+<div id="toast"></div>
 
-    <!-- PAGE 7: LEADERBOARD -->
-    <section id="page-leaderboard" class="page">
-      <div class="card">
-        <h2>Leaderboard</h2>
-        <div id="leaderboard-list" class="muted">Loading...</div>
-      </div>
-    </section>
+<script>
+  const ROLE_TABS = {
+    participant: ["auth", "teams", "judging", "events", "incidents"],
+    organizer:   ["auth", "teams", "judging", "events", "venues", "budget", "incidents", "staff"],
+    volunteer:   ["auth", "venues", "incidents"],
+    judge:       ["auth", "teams", "judging", "incidents"],
+    admin:       ["auth", "teams", "judging", "budget", "incidents", "staff"],
+  };
 
-    <!-- PAGE 8: SIMPLE HOME (VOLUNTEER / ADMIN) -->
-    <section id="page-home" class="page">
-      <div class="card">
-        <h2 id="home-title">Welcome</h2>
-        <p class="muted" id="home-subtitle"></p>
-      </div>
-    </section>
-  </main>
+  const TAB_META = {
+    teams:     { title: "Teams & Projects", desc: "Browse teams, projects, and tech stacks" },
+    judging:   { title: "Judging & Awards", desc: "Submissions, live leaderboard, awards & certificates" },
+    events:    { title: "Events & Hardware", desc: "Sessions, inventory catalog, and hardware borrowing" },
+    venues:    { title: "Venues & Shifts", desc: "Venue bookings, team check-ins, and volunteer shifts" },
+    budget:    { title: "Sponsors & Budget", desc: "Sponsors, contributions, and event expenses" },
+    incidents: { title: "Incidents", desc: "Report and monitor on-site incidents" },
+    staff:     { title: "Staff & Admin", desc: "Manage accounts, judges, volunteers, and overview" },
+  };
 
-  <script>
-    const $ = (id) => document.getElementById(id);
-    const val = (id) => $(id).value.trim();
-    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({
-      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-    }[c]));
+  const state = {
+    user: null,
+    teams: [],
+    projects: [],
+    venues: [],
+    sponsors: [],
+    sessions: [],
+    directory: { judges: [], volunteers: [], participants: [] },
+  };
 
-    function repoLink(url) {
-      const clean = esc(url);
-      return /^https?:\/\//i.test(url)
-        ? `<a href="${clean}" target="_blank" rel="noopener noreferrer">${clean}</a>`
-        : `<span>${clean}</span>`;
+  function role() {
+    return (state.user && state.user.role ? state.user.role : "").toLowerCase();
+  }
+
+  function esc(val) {
+    if (val === null || val === undefined) return "";
+    return String(val)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  let toastTimer = null;
+  function toast(msg, isErr = false) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.className = "show " + (isErr ? "err" : "ok");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.className = ""; }, 3500);
+  }
+
+  async function api(url, method = "GET", body = null) {
+    const opts = { method, headers: {} };
+    if (body !== null) {
+      opts.headers["Content-Type"] = "application/json";
+      opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(url, opts);
+    let data = {};
+    try { data = await res.json(); } catch (_) {}
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    return data;
+  }
+
+  function fillSelect(id, items, valKey, labelFn, emptyLabel = null) {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    let html = emptyLabel !== null ? `<option value="">${esc(emptyLabel)}</option>` : "";
+    for (const item of items) {
+      html += `<option value="${esc(item[valKey])}">${esc(labelFn(item))}</option>`;
+    }
+    sel.innerHTML = html;
+  }
+
+  function setAuthMode(mode) {
+    const isSignIn = mode === "signin";
+    document.getElementById("authModeSignIn").classList.toggle("active", isSignIn);
+    document.getElementById("authModeRegister").classList.toggle("active", !isSignIn);
+    document.getElementById("signInForm").classList.toggle("hidden", !isSignIn);
+    document.getElementById("registerForm").classList.toggle("hidden", isSignIn);
+  }
+
+  function toggleRegFields() {
+    const isPart = document.getElementById("regRole").value === "Participant";
+    document.getElementById("regParticipantFields").classList.toggle("hidden", !isPart);
+    document.getElementById("regOrganizerFields").classList.toggle("hidden", isPart);
+    document.getElementById("regPhone").required = isPart;
+    document.getElementById("regInstitution").required = isPart;
+  }
+
+  function toggleStaffFields() {
+    const isJudge = document.getElementById("staffRole").value === "Judge";
+    document.getElementById("staffJudgeFields").classList.toggle("hidden", !isJudge);
+    document.getElementById("staffVolunteerFields").classList.toggle("hidden", isJudge);
+  }
+
+  function switchTab(name) {
+    if (!state.user && name !== "auth") return;
+    const allowed = ROLE_TABS[role()] || ["auth"];
+    if (state.user && !allowed.includes(name)) name = "auth";
+
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+    document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === `tab-${name}`));
+
+    if (name === "teams") loadTeamsAndProjects();
+    if (name === "judging") loadJudgingAndAwards();
+    if (name === "events") loadEventsAndHardware();
+    if (name === "venues") loadVenuesAndShifts();
+    if (name === "budget") loadBudgetAndSponsors();
+    if (name === "incidents") loadIncidents();
+    if (name === "staff") loadStaffAndAdmin();
+  }
+
+  /* ==================== SESSION & ROLE UI ==================== */
+  async function refreshSession() {
+    try {
+      const me = await api("/api/me");
+      state.user = me.logged_in ? me : null;
+    } catch (_) {
+      state.user = null;
+    }
+    applyRoleUI();
+    if (role() === "organizer") {
+      try { state.directory = await api("/api/organizer/directory"); } catch (_) {}
+    } else {
+      state.directory = { judges: [], volunteers: [], participants: [] };
+    }
+  }
+
+  function applyRoleUI() {
+    const r = role();
+    const loggedIn = Boolean(state.user);
+    const allowedTabs = ROLE_TABS[r] || ["auth"];
+
+    document.getElementById("mainNav").classList.toggle("hidden", !loggedIn);
+    document.getElementById("loggedOutView").classList.toggle("hidden", loggedIn);
+    document.getElementById("loggedInView").classList.toggle("hidden", !loggedIn);
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.classList.toggle("hidden", !loggedIn || !allowedTabs.includes(btn.dataset.tab));
+    });
+
+    const bar = document.getElementById("userBar");
+    if (loggedIn) {
+      const teamBadge = state.user.team_id
+        ? `<span class="badge badge-success">Team #${state.user.team_id} (${esc(state.user.team_role || "MEMBER")})</span>`
+        : "";
+      bar.innerHTML = `
+        <span><strong>${esc(state.user.full_name)}</strong></span>
+        <span class="badge badge-accent">${esc(state.user.role)}</span>
+        ${teamBadge}
+        <button class="btn-sm btn-secondary" onclick="handleLogout()">Logout</button>
+      `;
+
+      document.getElementById("dashName").textContent = state.user.full_name;
+      const teamStat = r === "participant"
+        ? `<div class="stat-card"><div class="stat-label">Team</div><div class="stat-value">${state.user.team_id ? "#" + state.user.team_id : "None"}</div></div>`
+        : "";
+      document.getElementById("dashSummary").innerHTML = `
+        <div class="stat-card"><div class="stat-label">User ID</div><div class="stat-value">#${state.user.user_id}</div></div>
+        <div class="stat-card"><div class="stat-label">Role</div><div class="stat-value">${esc(state.user.role)}</div></div>
+        ${teamStat}
+      `;
+      document.getElementById("quickLinks").innerHTML = allowedTabs
+        .filter(t => t !== "auth")
+        .map(t => `
+          <button type="button" class="quick-card" onclick="switchTab('${t}')">
+            <strong>${esc(TAB_META[t].title)}</strong>
+            <span>${esc(TAB_META[t].desc)}</span>
+          </button>
+        `).join("");
+    } else {
+      bar.innerHTML = `<span class="muted">Not signed in</span>`;
     }
 
-    function showMsg(text, isError = false) {
-      const box = $("msg");
-      if (!text) { box.className = ""; box.textContent = ""; return; }
-      box.textContent = text;
-      box.className = isError ? "err" : "ok";
-    }
+    document.getElementById("participantTeamControls").classList.toggle("hidden", r !== "participant");
+    document.getElementById("participantSubmitCard").classList.toggle("hidden", r !== "participant");
+    document.getElementById("judgeScoreHeader").classList.toggle("hidden", r !== "judge");
+    document.getElementById("organizerAwardControls").classList.toggle("hidden", r !== "organizer");
+    document.getElementById("certificatesCard").classList.toggle("hidden", r !== "participant" && r !== "organizer");
 
-    function openPage(pageId) {
-      showMsg("");
-      document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
-      $(pageId).classList.add("active");
+    document.getElementById("organizerEventCard").classList.toggle("hidden", r !== "organizer");
+    document.getElementById("organizerInventoryCard").classList.toggle("hidden", r !== "organizer");
+    document.getElementById("participantBorrowCard").classList.toggle("hidden", r !== "participant");
+    document.getElementById("borrowsCard").classList.toggle("hidden", r !== "participant" && r !== "organizer");
 
-      document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
-      const tabMap = {
-        "page-teams": "tab-teams",
-        "page-projects": "tab-projects",
-        "page-organizer": "tab-organizer",
-        "page-judge": "tab-judge",
-        "page-leaderboard": "tab-leaderboard",
-        "page-home": "tab-home",
-      };
-      if (tabMap[pageId]) $(tabMap[pageId]).classList.add("active");
+    document.getElementById("organizerVenueControls").classList.toggle("hidden", r !== "organizer");
+    document.getElementById("checkinCard").classList.toggle("hidden", r !== "organizer" && r !== "volunteer");
+    document.getElementById("organizerShiftCard").classList.toggle("hidden", r !== "organizer");
 
-      if (pageId === "page-teams") loadTeams();
-      if (pageId === "page-projects") { loadProjects(); loadSubmissions(); }
-      if (pageId === "page-judge") loadJudgeSubmissions();
-      if (pageId === "page-leaderboard") loadLeaderboard();
-    }
+    document.getElementById("organizerBudgetSection").classList.toggle("hidden", r !== "organizer");
+    document.getElementById("expensesCard").classList.toggle("hidden", r !== "organizer");
 
-    function toggleRegFields() {
-      const isOrg = val("r_role") === "Organizer";
-      $("r_part_fields").style.display = isOrg ? "none" : "block";
-      $("r_org_fields").style.display = isOrg ? "block" : "none";
-    }
+    document.getElementById("reportIncidentCard").classList.toggle("hidden", !loggedIn);
+    document.getElementById("organizerStaffSection").classList.toggle("hidden", r !== "organizer");
+    document.getElementById("adminSection").classList.toggle("hidden", r !== "admin");
+  }
 
-    function toggleOrgFields() {
-      const isVol = val("o_role") === "Volunteer";
-      $("o_judge_fields").style.display = isVol ? "none" : "block";
-      $("o_vol_fields").style.display = isVol ? "block" : "none";
-    }
-
-    async function api(url, method = "GET", body = null) {
-      const options = { method, headers: { "Content-Type": "application/json" } };
-      if (body) options.body = JSON.stringify(body);
-      const res = await fetch(url, options);
-      const data = await res.json();
-      return { ok: res.ok, data };
-    }
-
-    async function register() {
-      const role = val("r_role");
-      const payload = {
-        role,
-        full_name: val("r_name"),
-        email: val("r_email"),
-        password: $("r_pass").value,
-      };
-      if (role === "Participant") {
-        payload.phone_number = val("r_phone");
-        payload.institution = val("r_inst");
-      } else {
-        payload.department = val("r_dept");
-      }
-
-      const res = await api("/api/register", "POST", payload);
-      if (res.ok) {
-        openPage("page-login");
-        showMsg("Account created! Please sign in.");
-      } else {
-        showMsg(res.data.error || "Registration failed", true);
-      }
-    }
-
-    function enterApp({ full_name, role, team_id }) {
-      $("navbar").style.display = "flex";
-      $("nav-user").textContent = `${full_name} · ${role}`;
-
-      $("tab-teams").style.display = role === "Participant" ? "inline-block" : "none";
-      $("tab-projects").style.display = role === "Participant" && team_id ? "inline-block" : "none";
-      $("tab-organizer").style.display = role === "Organizer" ? "inline-block" : "none";
-      $("tab-judge").style.display = role === "Judge" ? "inline-block" : "none";
-      $("tab-leaderboard").style.display = "inline-block";
-      $("tab-home").style.display = !["Participant", "Organizer", "Judge"].includes(role) ? "inline-block" : "none";
-
-      if (role === "Participant") {
-        openPage("page-teams");
-      } else if (role === "Organizer") {
-        openPage("page-organizer");
-      } else if (role === "Judge") {
-        openPage("page-judge");
-      } else {
-        $("home-title").textContent = `Welcome, ${full_name}`;
-        $("home-subtitle").textContent = `You are logged in as a ${role}.`;
-        openPage("page-home");
-      }
-    }
-
-    async function login() {
+  /* ==================== AUTH HANDLERS ==================== */
+  async function handleLogin(e) {
+    e.preventDefault();
+    try {
       const res = await api("/api/login", "POST", {
-        email: val("l_email"),
-        password: $("l_pass").value,
+        email: document.getElementById("loginEmail").value,
+        password: document.getElementById("loginPassword").value,
       });
-      if (!res.ok) return showMsg(res.data.error || "Login failed", true);
-      enterApp(res.data);
-    }
+      toast(`Signed in as ${res.full_name} (${res.role})`);
+      e.target.reset();
+      await refreshSession();
+      switchTab("auth");
+    } catch (err) { toast(err.message, true); }
+  }
 
-    async function checkSession() {
-      const res = await api("/api/me");
-      if (res.ok && res.data.logged_in) {
-        enterApp(res.data);
-      }
-    }
+  async function handleRegister(e) {
+    e.preventDefault();
+    try {
+      const res = await api("/api/register", "POST", {
+        role: document.getElementById("regRole").value,
+        full_name: document.getElementById("regName").value,
+        email: document.getElementById("regEmail").value,
+        password: document.getElementById("regPassword").value,
+        phone_number: document.getElementById("regPhone").value,
+        institution: document.getElementById("regInstitution").value,
+        department: document.getElementById("regDepartment").value,
+      });
+      toast(`${res.message}! Sign in now.`);
+      e.target.reset();
+      toggleRegFields();
+      setAuthMode("signin");
+    } catch (err) { toast(err.message, true); }
+  }
 
-    async function logout() {
-      await api("/api/logout", "POST");
-      $("navbar").style.display = "none";
-      openPage("page-login");
-      showMsg("Logged out.");
-    }
+  async function handleLogout() {
+    await api("/api/logout", "POST");
+    toast("Signed out");
+    await refreshSession();
+    setAuthMode("signin");
+    switchTab("auth");
+  }
 
-    async function loadTeams() {
-      const res = await api("/api/teams");
-      if (!res.ok) return;
-      if (!res.data.length) {
-        $("teams-list").innerHTML = `<span class="muted">No teams yet.</span>`;
-        return;
-      }
-      $("teams-list").innerHTML = res.data.map((t) => `
-        <div class="list-item">
-          <div>
-            <strong>${esc(t.name)}</strong>
-            <div class="muted">Team #${t.team_id}</div>
-          </div>
-          <button class="small" onclick="joinTeam(${t.team_id})">Join</button>
-        </div>
-      `).join("");
-    }
+  async function handleCreateAdmin(e) {
+    e.preventDefault();
+    try {
+      const res = await api("/api/admin/users", "POST", {
+        full_name: document.getElementById("panelAdminName").value,
+        email: document.getElementById("panelAdminEmail").value,
+        password: document.getElementById("panelAdminPassword").value,
+        admin_id: document.getElementById("panelAdminCode").value,
+      });
+      toast(`${res.message} (ID #${res.user_id})`);
+      e.target.reset();
+      loadStaffAndAdmin();
+    } catch (err) { toast(err.message, true); }
+  }
 
-    async function createTeam() {
-      const res = await api("/api/teams", "POST", { name: val("t_name") });
-      if (res.ok) {
-        $("t_name").value = "";
-        $("tab-projects").style.display = "inline-block";
-        showMsg("Team created! Projects tab is now unlocked.");
-        loadTeams();
-      } else {
-        showMsg(res.data.error || "Could not create team", true);
-      }
-    }
+  /* ==================== TEAMS & PROJECTS ==================== */
+  async function loadTeamsAndProjects() {
+    try {
+      const [teams, projects] = await Promise.all([api("/api/teams"), api("/api/projects")]);
+      state.teams = teams;
+      state.projects = projects;
 
-    async function joinTeam(teamId) {
+      const r = role();
+      const myTeamId = state.user ? state.user.team_id : null;
+
+      document.getElementById("teamsTable").innerHTML = teams.length
+        ? teams.map(t => {
+            let action = `<span class="muted">—</span>`;
+            if (r === "participant") {
+              action = myTeamId === t.team_id
+                ? `<span class="badge badge-success">Your Team</span>`
+                : `<button class="btn-sm" onclick="handleJoinTeam(${t.team_id})">Join</button>`;
+            }
+            return `<tr><td>#${t.team_id}</td><td><strong>${esc(t.name)}</strong></td><td>${action}</td></tr>`;
+          }).join("")
+        : `<tr><td colspan="3" class="muted">No teams yet.</td></tr>`;
+
+      const langLists = await Promise.all(
+        projects.map(p => api(`/api/projects/${p.project_id}/languages`).catch(() => []))
+      );
+
+      document.getElementById("projectsTable").innerHTML = projects.length
+        ? projects.map((p, i) => {
+            const isMine = r === "participant" && myTeamId === p.team_id;
+            const chips = langLists[i].map(lang => `
+              <span class="lang-chip">
+                ${esc(lang)}
+                ${isMine ? `<button title="Remove" onclick="handleRemoveLang(${p.project_id}, '${encodeURIComponent(lang)}')">&times;</button>` : ""}
+              </span>
+            `).join("");
+            const addBox = isMine
+              ? `<div class="actions" style="margin-top:6px;">
+                   <input type="text" id="langInput-${p.project_id}" placeholder="Add language..." style="width:130px;padding:4px 8px;font-size:0.8rem;" />
+                   <button class="btn-sm" onclick="handleAddLang(${p.project_id})">+ Add</button>
+                 </div>`
+              : "";
+            return `<tr>
+              <td>#${p.project_id}</td>
+              <td><strong>${esc(p.title)}</strong></td>
+              <td>${esc(p.team_name)}</td>
+              <td>${chips || '<span class="muted">None</span>'}${addBox}</td>
+            </tr>`;
+          }).join("")
+        : `<tr><td colspan="4" class="muted">No projects yet.</td></tr>`;
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleCreateTeam(e) {
+    e.preventDefault();
+    try {
+      const res = await api("/api/teams", "POST", { name: document.getElementById("newTeamName").value });
+      toast(res.message);
+      e.target.reset();
+      await refreshSession();
+      loadTeamsAndProjects();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleJoinTeam(teamId) {
+    try {
       const res = await api(`/api/teams/${teamId}/join`, "POST");
-      if (res.ok) {
-        $("tab-projects").style.display = "inline-block";
-        showMsg(`Joined Team #${teamId}! Projects tab is now unlocked.`);
-      } else {
-        showMsg(res.data.error || "Could not join team", true);
-      }
-    }
+      toast(`${res.message}: ${res.name}`);
+      await refreshSession();
+      loadTeamsAndProjects();
+    } catch (err) { toast(err.message, true); }
+  }
 
-    async function loadProjects() {
-      const res = await api("/api/projects");
-      if (!res.ok) return;
-      if (!res.data.length) {
-        $("projects-list").innerHTML = `<span class="muted">No projects created yet.</span>`;
-        return;
-      }
-      $("projects-list").innerHTML = res.data.map((p) => `
-        <div class="list-item">
-          <div>
-            <strong>${esc(p.title)}</strong>
-            <div class="muted">${esc(p.team_name)}</div>
-          </div>
-        </div>
-      `).join("");
-    }
+  async function handleCreateProject(e) {
+    e.preventDefault();
+    try {
+      const res = await api("/api/projects", "POST", { title: document.getElementById("newProjectTitle").value });
+      toast(res.message);
+      e.target.reset();
+      loadTeamsAndProjects();
+    } catch (err) { toast(err.message, true); }
+  }
 
-    async function createProject() {
-      const res = await api("/api/projects", "POST", { title: val("p_title") });
-      if (res.ok) {
-        $("p_title").value = "";
-        showMsg("Project created! You can now submit a repository URL below.");
-        loadProjects();
-      } else {
-        showMsg(res.data.error || "Could not create project", true);
-      }
-    }
+  async function handleAddLang(projectId) {
+    const input = document.getElementById(`langInput-${projectId}`);
+    if (!input || !input.value.trim()) return;
+    try {
+      await api(`/api/projects/${projectId}/languages`, "POST", { programming_language: input.value.trim() });
+      toast("Language added");
+      loadTeamsAndProjects();
+    } catch (err) { toast(err.message, true); }
+  }
 
-    async function loadSubmissions() {
-      const res = await api("/api/submissions");
-      if (!res.ok) return;
-      if (!res.data.length) {
-        $("submissions-list").innerHTML = `<span class="muted">No submissions yet.</span>`;
-        return;
-      }
-      $("submissions-list").innerHTML = res.data.map((s) => `
-        <div class="list-item">
-          <div>
-            <strong>${esc(s.project_title)}</strong>
-            <div class="muted">${esc(s.team_name)} · ${repoLink(s.repo_url)}</div>
-          </div>
-        </div>
-      `).join("");
-    }
+  async function handleRemoveLang(projectId, encodedLang) {
+    try {
+      await api(`/api/projects/${projectId}/languages`, "DELETE", { programming_language: decodeURIComponent(encodedLang) });
+      toast("Language removed");
+      loadTeamsAndProjects();
+    } catch (err) { toast(err.message, true); }
+  }
 
-    async function createSubmission() {
-      const res = await api("/api/submissions", "POST", { repo_url: val("s_repo") });
-      if (res.ok) {
-        $("s_repo").value = "";
-        showMsg("Repository submitted! Judges can now score it.");
-        loadSubmissions();
-      } else {
-        showMsg(res.data.error || "Could not submit repository", true);
-      }
-    }
+  /* ==================== JUDGING & AWARDS ==================== */
+  async function loadJudgingAndAwards() {
+    try {
+      const [subs, board, awards, teams] = await Promise.all([
+        api("/api/submissions"),
+        api("/api/leaderboard"),
+        api("/api/awards"),
+        api("/api/teams"),
+      ]);
+      state.teams = teams;
+      const r = role();
 
-    async function createStaff() {
-      const role = val("o_role");
-      const payload = {
-        role,
-        full_name: val("o_name"),
-        email: val("o_email"),
-        password: $("o_pass").value,
-      };
-      if (role === "Judge") {
-        payload.judge_id = val("o_judge_id");
-        payload.qualification = val("o_qual");
-      } else {
-        payload.volunteer_id = val("o_vol_id");
-      }
-      const res = await api("/api/organizer/users", "POST", payload);
-      if (res.ok) {
-        $("o_name").value = "";
-        $("o_email").value = "";
-        $("o_pass").value = "";
-        $("o_judge_id").value = "";
-        $("o_qual").value = "";
-        $("o_vol_id").value = "";
-        showMsg(`${role} account created!`);
-      } else {
-        showMsg(res.data.error || "Could not create account", true);
-      }
-    }
+      document.getElementById("submissionsTable").innerHTML = subs.length
+        ? subs.map(s => `
+            <tr>
+              <td>#${s.submission_id}</td>
+              <td><strong>${esc(s.project_title)}</strong></td>
+              <td>${esc(s.team_name)}</td>
+              <td><a href="${esc(s.repo_url)}" target="_blank" rel="noopener">${esc(s.repo_url)}</a></td>
+              <td>${s.judge_count}</td>
+              <td>${s.avg_score !== null ? `<span class="badge badge-success">${s.avg_score}</span>` : `<span class="muted">Unscored</span>`}</td>
+              ${r === "judge" ? `
+                <td>
+                  <div class="actions">
+                    <input type="number" id="score-${s.submission_id}" min="0" max="100" step="0.5" placeholder="0-100" style="width:85px;padding:5px;" />
+                    <button class="btn-sm" onclick="handleScoreSubmission(${s.submission_id})">Save</button>
+                  </div>
+                </td>` : ""}
+            </tr>
+          `).join("")
+        : `<tr><td colspan="${r === "judge" ? 7 : 6}" class="muted">No submissions yet.</td></tr>`;
 
-    async function loadJudgeSubmissions() {
-      const res = await api("/api/submissions");
-      if (!res.ok) return;
-      if (!res.data.length) {
-        $("judge-submissions-list").innerHTML = `<span class="muted">No submissions to score yet.</span>`;
-        return;
-      }
-      $("judge-submissions-list").innerHTML = res.data.map((s) => `
-        <div class="list-item" style="display:block;">
-          <div>
-            <strong>${esc(s.project_title)}</strong>
-            <div class="muted">Submission #${s.submission_id} · ${esc(s.team_name)} · ${repoLink(s.repo_url)}</div>
-          </div>
-          <div class="score-row">
-            <input id="score-${s.submission_id}" type="number" min="0" max="100" step="0.1"
-                   placeholder="0–100" value="${s.my_score ?? ""}">
-            <button class="small" onclick="submitScore(${s.submission_id})">Save Score</button>
-          </div>
-        </div>
-      `).join("");
-    }
+      document.getElementById("leaderboardTable").innerHTML = board.length
+        ? board.map((b, idx) => `
+            <tr>
+              <td><strong>#${idx + 1}</strong></td>
+              <td>${esc(b.team_name)}</td>
+              <td>${esc(b.project_title)}</td>
+              <td>${b.judge_count}</td>
+              <td>${b.avg_score !== null ? `<strong>${b.avg_score}</strong>` : `<span class="muted">Pending</span>`}</td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="5" class="muted">No ranked submissions yet.</td></tr>`;
 
-    async function submitScore(submissionId) {
-      const raw = $(`score-${submissionId}`).value;
-      if (raw === "") return showMsg("Enter a score between 0 and 100.", true);
+      document.getElementById("awardsTable").innerHTML = awards.length
+        ? awards.map(a => `
+            <tr>
+              <td>#${a.award_id}</td>
+              <td><strong>${esc(a.award_name)}</strong></td>
+              <td>${esc(a.team_name)}</td>
+              <td>${a.judges ? esc(a.judges) : `<span class="muted">Unassigned</span>`}</td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="4" class="muted">No awards declared yet.</td></tr>`;
 
-      const num = Number(raw);
-      if (Number.isNaN(num) || num < 0 || num > 100) {
-        return showMsg("Score must be between 0 and 100.", true);
+      if (r === "organizer") {
+        state.directory = await api("/api/organizer/directory");
+        fillSelect("awardTeamId", teams, "team_id", t => `${t.name} (#${t.team_id})`, teams.length ? null : "No teams yet");
+        fillSelect("assignAwardId", awards, "award_id", a => `${a.award_name} — ${a.team_name}`, awards.length ? null : "No awards yet");
+        fillSelect("assignJudgeId", state.directory.judges, "user_id", j => `${j.full_name} (${j.judge_id || "#" + j.user_id})`, state.directory.judges.length ? null : "No judges yet");
+        fillSelect("certParticipantId", state.directory.participants, "user_id", p => `${p.full_name} — ${p.institution}`, state.directory.participants.length ? null : "No participants yet");
       }
 
-      const res = await api("/api/scores", "POST", {
-        submission_id: submissionId,
-        score: num,
+      if (r === "participant" || r === "organizer") {
+        const certs = await api("/api/certificates");
+        document.getElementById("certificatesTable").innerHTML = certs.length
+          ? certs.map(c => `<tr><td>#${c.certificate_id}</td><td>${esc(c.full_name)} (#${c.participant_id})</td></tr>`).join("")
+          : `<tr><td colspan="2" class="muted">No certificates issued yet.</td></tr>`;
+      }
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleCreateSubmission(e) {
+    e.preventDefault();
+    try {
+      const res = await api("/api/submissions", "POST", { repo_url: document.getElementById("subRepoUrl").value });
+      toast(res.message);
+      e.target.reset();
+      loadJudgingAndAwards();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleScoreSubmission(subId) {
+    const val = document.getElementById(`score-${subId}`).value;
+    if (val === "") return toast("Enter a score between 0 and 100", true);
+    try {
+      const res = await api(`/api/submissions/${subId}/score`, "POST", { score: val });
+      toast(`Saved score ${res.score} for submission #${subId}`);
+      loadJudgingAndAwards();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleCreateAward(e) {
+    e.preventDefault();
+    const teamId = Number(document.getElementById("awardTeamId").value);
+    if (!teamId) return toast("Select a winning team first", true);
+    try {
+      const res = await api("/api/awards", "POST", { award_name: document.getElementById("awardName").value, team_id: teamId });
+      toast(res.message);
+      e.target.reset();
+      loadJudgingAndAwards();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleAssignAwardJudge(e) {
+    e.preventDefault();
+    const awardId = Number(document.getElementById("assignAwardId").value);
+    const judgeId = Number(document.getElementById("assignJudgeId").value);
+    if (!awardId || !judgeId) return toast("Select both an award and a judge", true);
+    try {
+      const res = await api(`/api/awards/${awardId}/judges`, "POST", { judge_id: judgeId });
+      toast(res.message);
+      loadJudgingAndAwards();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleIssueCertificate(e) {
+    e.preventDefault();
+    const pid = Number(document.getElementById("certParticipantId").value);
+    if (!pid) return toast("Select a participant first", true);
+    try {
+      const res = await api("/api/certificates", "POST", { participant_id: pid });
+      toast(`${res.message} (#${res.certificate_id})`);
+      loadJudgingAndAwards();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  /* ==================== EVENTS & HARDWARE ==================== */
+  async function loadEventsAndHardware() {
+    const q = encodeURIComponent(document.getElementById("evSearch").value.trim());
+    try {
+      const [sessions, venues, sponsors] = await Promise.all([
+        api(`/api/nidhi/sessions?q=${q}`),
+        api("/api/venues"),
+        api("/api/sponsors"),
+      ]);
+      state.sessions = sessions;
+      state.venues = venues;
+      state.sponsors = sponsors;
+
+      const r = role();
+      const uid = state.user ? state.user.user_id : null;
+
+      if (r === "organizer") {
+        fillSelect("evVenueId", venues, "venue_id", v => v.name, "— Select existing venue —");
+        fillSelect("evSponsorId", sponsors, "sponsor_id", s => s.name, "— Select existing sponsor —");
+      }
+
+      document.getElementById("sessionsTable").innerHTML = sessions.length
+        ? sessions.map(s => {
+            let btns = `<span class="muted">—</span>`;
+            if (r === "participant") {
+              btns = s.is_attending
+                ? `<button class="btn-sm btn-secondary" onclick="handleLeaveSession(${s.session_id})">Leave</button>`
+                : `<button class="btn-sm btn-success" onclick="handleAttendSession(${s.session_id})">Attend</button>`;
+            } else if (r === "organizer" && s.organizer_id === uid) {
+              btns = `<div class="actions">
+                <button class="btn-sm btn-secondary" onclick="startEditSession(${s.session_id})">Edit</button>
+                <button class="btn-sm btn-danger" onclick="handleDeleteSession(${s.session_id})">Delete</button>
+              </div>`;
+            }
+            return `<tr>
+              <td>#${s.session_id}</td>
+              <td><strong>${esc(s.title)}</strong></td>
+              <td>${s.start_at_str ? esc(s.start_at_str) : `<span class="badge badge-warning">TBA</span>`}</td>
+              <td>${s.venue_name ? esc(s.venue_name) : `<span class="muted">—</span>`}</td>
+              <td>${s.sponsor_name ? esc(s.sponsor_name) : `<span class="muted">—</span>`}</td>
+              <td>${esc(s.organizer_name)}</td>
+              <td>${s.attendee_count}</td>
+              <td>${btns}</td>
+            </tr>`;
+          }).join("")
+        : `<tr><td colspan="8" class="muted">No events found.</td></tr>`;
+
+      if (r === "participant") {
+        const attending = sessions.filter(s => s.is_attending);
+        fillSelect(
+          "borrowSessionSelect",
+          attending,
+          "session_id",
+          s => `${s.title} (Organizer: ${s.organizer_name})`,
+          attending.length ? null : "Attend an event first"
+        );
+        await loadBorrowableItems();
+      }
+
+      await loadInventory();
+      if (r === "participant" || r === "organizer") await loadBorrows();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  function startEditSession(sessionId) {
+    const s = state.sessions.find(x => x.session_id === sessionId);
+    if (!s) return;
+    document.getElementById("editSessionId").value = s.session_id;
+    document.getElementById("evTitle").value = s.title || "";
+    document.getElementById("evStartAt").value = s.start_at_input || "";
+    document.getElementById("evVenueId").value = s.venue_id || "";
+    document.getElementById("evNewVenue").value = "";
+    document.getElementById("evSponsorId").value = s.sponsor_id || "";
+    document.getElementById("evNewSponsor").value = "";
+    document.getElementById("eventFormTitle").textContent = `Edit Event #${s.session_id}`;
+    document.getElementById("evSubmitBtn").textContent = "Update Event";
+    document.getElementById("evCancelEditBtn").classList.remove("hidden");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function resetSessionForm() {
+    document.getElementById("editSessionId").value = "";
+    document.getElementById("evTitle").value = "";
+    document.getElementById("evStartAt").value = "";
+    document.getElementById("evVenueId").value = "";
+    document.getElementById("evNewVenue").value = "";
+    document.getElementById("evSponsorId").value = "";
+    document.getElementById("evNewSponsor").value = "";
+    document.getElementById("eventFormTitle").textContent = "Create Event / Session";
+    document.getElementById("evSubmitBtn").textContent = "Create Event";
+    document.getElementById("evCancelEditBtn").classList.add("hidden");
+  }
+
+  async function handleSaveSession(e) {
+    e.preventDefault();
+    const editId = document.getElementById("editSessionId").value;
+    const payload = {
+      title: document.getElementById("evTitle").value,
+      start_at: document.getElementById("evStartAt").value,
+      venue_id: document.getElementById("evVenueId").value || null,
+      new_venue_name: document.getElementById("evNewVenue").value,
+      sponsor_id: document.getElementById("evSponsorId").value || null,
+      new_sponsor_name: document.getElementById("evNewSponsor").value,
+    };
+    try {
+      const action = editId ? "session_update" : "session_create";
+      if (editId) payload.session_id = Number(editId);
+      const res = await api(`/api/nidhi/${action}`, "POST", payload);
+      toast(res.message);
+      resetSessionForm();
+      loadEventsAndHardware();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleDeleteSession(sessionId) {
+    if (!confirm(`Delete event #${sessionId}?`)) return;
+    try {
+      const res = await api("/api/nidhi/session_delete", "POST", { session_id: sessionId });
+      toast(res.message);
+      loadEventsAndHardware();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleAttendSession(sessionId) {
+    try {
+      const res = await api("/api/nidhi/session_attend", "POST", { session_id: sessionId });
+      toast(res.message);
+      loadEventsAndHardware();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleLeaveSession(sessionId) {
+    try {
+      const res = await api("/api/nidhi/session_leave", "POST", { session_id: sessionId });
+      toast(res.message);
+      loadEventsAndHardware();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function loadInventory() {
+    const q = encodeURIComponent(document.getElementById("invSearch").value.trim());
+    try {
+      const items = await api(`/api/nidhi/inventory?q=${q}`);
+      const r = role();
+      const uid = state.user ? state.user.user_id : null;
+
+      document.getElementById("inventoryTable").innerHTML = items.length
+        ? items.map(it => {
+            const isOwner = r === "organizer" && it.organizer_id === uid;
+            const stockBadge = it.quantity_available === 0
+              ? `<span class="badge badge-danger">0</span>`
+              : it.quantity_available <= 5
+                ? `<span class="badge badge-warning">${it.quantity_available}</span>`
+                : `<span class="badge badge-success">${it.quantity_available}</span>`;
+            const actions = isOwner
+              ? `<div class="actions">
+                   <button class="btn-sm btn-secondary" onclick="handleItemDelta(${it.item_id}, 1)">+1</button>
+                   <button class="btn-sm btn-secondary" onclick="handleItemDelta(${it.item_id}, -1)">-1</button>
+                   <button class="btn-sm btn-danger" onclick="handleDeleteItem(${it.item_id})">Delete</button>
+                 </div>`
+              : `<span class="muted">—</span>`;
+            return `<tr>
+              <td>#${it.item_id}</td>
+              <td><strong>${esc(it.name)}</strong></td>
+              <td>${stockBadge}</td>
+              <td>${it.borrowed_count}</td>
+              <td>${esc(it.organizer_name)}</td>
+              <td>${actions}</td>
+            </tr>`;
+          }).join("")
+        : `<tr><td colspan="6" class="muted">No hardware items yet.</td></tr>`;
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleCreateItem(e) {
+    e.preventDefault();
+    try {
+      const res = await api("/api/nidhi/item_create", "POST", {
+        name: document.getElementById("invName").value,
+        quantity_available: Number(document.getElementById("invQty").value),
+        item_id: document.getElementById("invItemId").value.trim() || null,
       });
-      if (res.ok) {
-        showMsg("Score saved! Check Leaderboard to see updated rankings.");
-      } else {
-        showMsg(res.data.error || "Could not save score", true);
-      }
-    }
+      toast(`${res.message} (#${res.item_id})`);
+      e.target.reset();
+      loadInventory();
+    } catch (err) { toast(err.message, true); }
+  }
 
-    async function loadLeaderboard() {
-      const res = await api("/api/leaderboard");
-      if (!res.ok) return;
-      if (!res.data.length) {
-        $("leaderboard-list").innerHTML = `<span class="muted">No submissions yet.</span>`;
-        return;
-      }
-      $("leaderboard-list").innerHTML = res.data.map((p, i) => `
-        <div class="list-item">
-          <div>
-            <strong>#${i + 1} ${esc(p.title)}</strong>
-            <div class="muted">${esc(p.team_name)} · ${p.judge_count} ${p.judge_count === 1 ? "judge" : "judges"} · ${repoLink(p.repo_url)}</div>
-          </div>
-          <strong>${p.avg_score !== null ? p.avg_score.toFixed(2) : "—"}</strong>
-        </div>
-      `).join("");
-    }
+  async function handleItemDelta(itemId, delta) {
+    try {
+      await api("/api/nidhi/item_update", "POST", { item_id: itemId, delta });
+      loadInventory();
+    } catch (err) { toast(err.message, true); }
+  }
 
-    checkSession();
-  </script>
+  async function handleDeleteItem(itemId) {
+    if (!confirm(`Delete hardware item #${itemId}?`)) return;
+    try {
+      const res = await api("/api/nidhi/item_delete", "POST", { item_id: itemId });
+      toast(res.message);
+      loadInventory();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function loadBorrowableItems() {
+    const sid = Number(document.getElementById("borrowSessionSelect").value);
+    const ev = state.sessions.find(s => s.session_id === sid);
+    if (!ev) {
+      fillSelect("borrowItemSelect", [], "item_id", () => "", "No items available");
+      return;
+    }
+    try {
+      const items = await api(`/api/nidhi/inventory?organizer_id=${ev.organizer_id}`);
+      const available = items.filter(i => i.quantity_available > 0);
+      fillSelect(
+        "borrowItemSelect",
+        available,
+        "item_id",
+        i => `${i.name} (#${i.item_id}) — ${i.quantity_available} avail.`,
+        available.length ? null : "Organizer has no items in stock"
+      );
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleRequestBorrow(e) {
+    e.preventDefault();
+    const sid = Number(document.getElementById("borrowSessionSelect").value);
+    const iid = Number(document.getElementById("borrowItemSelect").value);
+    if (!sid || !iid) return toast("Select an attending event and an available item", true);
+    try {
+      const res = await api("/api/nidhi/borrow_request", "POST", {
+        session_id: sid,
+        item_id: iid,
+        quantity: Number(document.getElementById("borrowQty").value),
+      });
+      toast(res.message);
+      loadBorrows();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function loadBorrows() {
+    try {
+      const rows = await api("/api/nidhi/borrows");
+      const r = role();
+      const statusCls = { PENDING: "badge-warning", APPROVED: "badge-success", REJECTED: "badge-danger", RETURNED: "badge-accent" };
+
+      document.getElementById("borrowsTable").innerHTML = rows.length
+        ? rows.map(b => {
+            let act = `<span class="muted">—</span>`;
+            if (r === "participant" && b.status === "PENDING") {
+              act = `<button class="btn-sm btn-danger" onclick="handleBorrowAction('borrow_cancel', { item_id: ${b.item_id} })">Cancel</button>`;
+            } else if (r === "organizer") {
+              if (b.status === "PENDING") {
+                act = `<div class="actions">
+                  <button class="btn-sm btn-success" onclick="handleBorrowAction('borrow_approve', { participant_id: ${b.participant_id}, item_id: ${b.item_id} })">Approve</button>
+                  <button class="btn-sm btn-danger" onclick="handleBorrowAction('borrow_reject', { participant_id: ${b.participant_id}, item_id: ${b.item_id} })">Reject</button>
+                </div>`;
+              } else if (b.status === "APPROVED") {
+                act = `<button class="btn-sm btn-warning" onclick="handleBorrowAction('borrow_checkin', { participant_id: ${b.participant_id}, item_id: ${b.item_id} })">Check In</button>`;
+              }
+            }
+            return `<tr>
+              <td>${esc(b.participant_name)} <span class="muted">(#${b.participant_id})</span></td>
+              <td>${b.event_title ? esc(b.event_title) : `<span class="muted">—</span>`}</td>
+              <td>${esc(b.item_name)} <span class="muted">(#${b.item_id})</span></td>
+              <td>${b.quantity}</td>
+              <td><span class="badge ${statusCls[b.status] || ""}">${esc(b.status)}</span></td>
+              <td class="muted">${esc(b.requested_at || "")}</td>
+              <td>${act}</td>
+            </tr>`;
+          }).join("")
+        : `<tr><td colspan="7" class="muted">No borrow requests yet.</td></tr>`;
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleBorrowAction(action, payload) {
+    try {
+      const res = await api(`/api/nidhi/${action}`, "POST", payload);
+      toast(res.message);
+      loadBorrows();
+      loadInventory();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  /* ==================== VENUES & SHIFTS ==================== */
+  async function loadVenuesAndShifts() {
+    try {
+      const [venues, teams, bookings, occupies, shifts] = await Promise.all([
+        api("/api/venues"),
+        api("/api/teams"),
+        api("/api/bookings"),
+        api("/api/occupies"),
+        api("/api/shifts"),
+      ]);
+      state.venues = venues;
+      state.teams = teams;
+      const r = role();
+
+      if (r === "organizer") {
+        state.directory = await api("/api/organizer/directory");
+        fillSelect("bookingTeamId", teams, "team_id", t => `${t.name} (#${t.team_id})`, teams.length ? null : "No teams yet");
+        fillSelect("bookingVenueId", venues, "venue_id", v => v.name, venues.length ? null : "No venues yet");
+        fillSelect("assignShiftId", shifts, "shift_id", s => `Shift #${s.shift_id} (${s.spots_left} spots left)`, shifts.length ? null : "No shifts yet");
+        fillSelect("assignVolunteerId", state.directory.volunteers, "user_id", v => `${v.full_name} (${v.volunteer_id || "#" + v.user_id})`, state.directory.volunteers.length ? null : "No volunteers yet");
+      }
+      if (r === "organizer" || r === "volunteer") {
+        fillSelect("occTeamId", teams, "team_id", t => `${t.name} (#${t.team_id})`, teams.length ? null : "No teams yet");
+        fillSelect("occVenueId", venues, "venue_id", v => v.name, venues.length ? null : "No venues yet");
+      }
+
+      document.getElementById("bookingsTable").innerHTML = bookings.length
+        ? bookings.map(b => `
+            <tr>
+              <td>#${b.booking_id}</td>
+              <td>${esc(b.venue_name)}</td>
+              <td>${esc(b.team_name)}</td>
+              <td>${esc(b.start_at)}</td>
+              <td>${esc(b.organizer_name)}</td>
+              <td>${r === "organizer" ? `<button class="btn-sm btn-danger" onclick="handleDeleteBooking(${b.booking_id})">Delete</button>` : `<span class="muted">—</span>`}</td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="6" class="muted">No venue bookings yet.</td></tr>`;
+
+      document.getElementById("occupiesTable").innerHTML = occupies.length
+        ? occupies.map(o => `
+            <tr>
+              <td>${esc(o.team_name)}</td>
+              <td>${esc(o.venue_name)}</td>
+              <td>${esc(o.checkin_time)}</td>
+              <td>${o.checkout_time ? esc(o.checkout_time) : `<span class="badge badge-success">Active</span>`}</td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="4" class="muted">No occupancy records yet.</td></tr>`;
+
+      document.getElementById("shiftsTable").innerHTML = shifts.length
+        ? shifts.map(s => {
+            const volAct = r === "volunteer"
+              ? `<div class="actions">
+                   <button class="btn-sm btn-success" onclick="handleVolShift(${s.shift_id}, 'POST')">Join</button>
+                   <button class="btn-sm btn-secondary" onclick="handleVolShift(${s.shift_id}, 'DELETE')">Leave</button>
+                 </div>`
+              : `<span class="muted">—</span>`;
+            return `<tr>
+              <td>#${s.shift_id}</td>
+              <td>${s.capacity}</td>
+              <td>${s.assigned_count}</td>
+              <td><span class="badge ${s.spots_left > 0 ? "badge-success" : "badge-danger"}">${s.spots_left}</span></td>
+              <td>${s.volunteers ? esc(s.volunteers) : `<span class="muted">None</span>`}</td>
+              <td>${volAct}</td>
+            </tr>`;
+          }).join("")
+        : `<tr><td colspan="6" class="muted">No shifts created yet.</td></tr>`;
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleCreateVenue(e) {
+    e.preventDefault();
+    try {
+      const res = await api("/api/venues", "POST", { name: document.getElementById("newVenueName").value });
+      toast(res.message);
+      e.target.reset();
+      loadVenuesAndShifts();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleCreateBooking(e) {
+    e.preventDefault();
+    const tid = Number(document.getElementById("bookingTeamId").value);
+    const vid = Number(document.getElementById("bookingVenueId").value);
+    if (!tid || !vid) return toast("Select both a team and a venue", true);
+    try {
+      const res = await api("/api/bookings", "POST", {
+        team_id: tid,
+        venue_id: vid,
+        start_at: document.getElementById("bookingStartAt").value,
+      });
+      toast(res.message);
+      e.target.reset();
+      loadVenuesAndShifts();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleDeleteBooking(bookingId) {
+    try {
+      const res = await api(`/api/bookings/${bookingId}`, "DELETE");
+      toast(res.message);
+      loadVenuesAndShifts();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleOccupy(type) {
+    const tid = Number(document.getElementById("occTeamId").value);
+    const vid = Number(document.getElementById("occVenueId").value);
+    if (!tid || !vid) return toast("Select both a team and a venue", true);
+    try {
+      const res = await api(`/api/occupies/${type}`, "POST", { team_id: tid, venue_id: vid });
+      toast(res.message);
+      loadVenuesAndShifts();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleCreateShift(e) {
+    e.preventDefault();
+    try {
+      const res = await api("/api/shifts", "POST", { capacity: Number(document.getElementById("shiftCapacity").value) });
+      toast(`${res.message} (#${res.shift_id})`);
+      loadVenuesAndShifts();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleVolShift(shiftId, method) {
+    try {
+      const res = await api(`/api/shifts/${shiftId}/assign`, method, {});
+      toast(res.message);
+      loadVenuesAndShifts();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleOrgShiftAssign(method) {
+    const shiftId = Number(document.getElementById("assignShiftId").value);
+    const volId = Number(document.getElementById("assignVolunteerId").value);
+    if (!shiftId || !volId) return toast("Select both a shift and a volunteer", true);
+    try {
+      const res = await api(`/api/shifts/${shiftId}/assign`, method, { volunteer_id: volId });
+      toast(res.message);
+      loadVenuesAndShifts();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  /* ==================== SPONSORS & BUDGET ==================== */
+  async function loadBudgetAndSponsors() {
+    try {
+      const sponsors = await api("/api/sponsors");
+      state.sponsors = sponsors;
+      document.getElementById("sponsorsTable").innerHTML = sponsors.length
+        ? sponsors.map(s => `<tr><td>#${s.sponsor_id}</td><td><strong>${esc(s.name)}</strong></td><td>$${s.total_contributed.toFixed(2)}</td></tr>`).join("")
+        : `<tr><td colspan="3" class="muted">No sponsors yet.</td></tr>`;
+
+      if (role() === "organizer") {
+        fillSelect("contribSponsorId", sponsors, "sponsor_id", s => s.name, sponsors.length ? null : "Add a sponsor first");
+        const budget = await api("/api/budget");
+        document.getElementById("budgetStats").innerHTML = `
+          <div class="stat-card"><div class="stat-label">Total Contributions</div><div class="stat-value" style="color:var(--success);">$${budget.total_contributions.toFixed(2)}</div></div>
+          <div class="stat-card"><div class="stat-label">Total Expenses</div><div class="stat-value" style="color:var(--danger);">$${budget.total_expenses.toFixed(2)}</div></div>
+          <div class="stat-card"><div class="stat-label">Current Balance</div><div class="stat-value">$${budget.balance.toFixed(2)}</div></div>
+        `;
+        document.getElementById("expensesTable").innerHTML = budget.expenses.length
+          ? budget.expenses.map(ex => `<tr><td>#${ex.expense_id}</td><td>$${ex.amount.toFixed(2)}</td><td>#${ex.organizer_id}</td></tr>`).join("")
+          : `<tr><td colspan="3" class="muted">No expenses recorded yet.</td></tr>`;
+      }
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleAddSponsor(e) {
+    e.preventDefault();
+    try {
+      const res = await api("/api/sponsors", "POST", { name: document.getElementById("sponsorName").value });
+      toast(res.message);
+      e.target.reset();
+      loadBudgetAndSponsors();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleAddContribution(e) {
+    e.preventDefault();
+    const sid = Number(document.getElementById("contribSponsorId").value);
+    if (!sid) return toast("Select a sponsor first", true);
+    try {
+      const res = await api("/api/contributions", "POST", {
+        sponsor_id: sid,
+        amount: Number(document.getElementById("contribAmount").value),
+      });
+      toast(res.message);
+      e.target.reset();
+      loadBudgetAndSponsors();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleAddExpense(e) {
+    e.preventDefault();
+    try {
+      const res = await api("/api/expenses", "POST", { amount: Number(document.getElementById("expenseAmount").value) });
+      toast(res.message);
+      e.target.reset();
+      loadBudgetAndSponsors();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  /* ==================== INCIDENTS ==================== */
+  async function loadIncidents() {
+    const tbody = document.getElementById("incidentsTable");
+    const hint = document.getElementById("incidentsHint");
+    const r = role();
+    hint.textContent = ["admin", "organizer", "volunteer"].includes(r)
+      ? "Showing all reported incidents."
+      : "Showing incidents reported by you.";
+    try {
+      const rows = await api("/api/incidents");
+      const sevCls = { Low: "badge-accent", Medium: "badge-warning", High: "badge-danger", Critical: "badge-danger" };
+      tbody.innerHTML = rows.length
+        ? rows.map(i => `
+            <tr>
+              <td>#${i.incident_id}</td>
+              <td><span class="badge ${sevCls[i.severity] || ""}">${esc(i.severity)}</span></td>
+              <td>${esc(i.reporter_name)}</td>
+              <td>${esc(i.reporter_role)}</td>
+              <td>${r === "admin" ? `<button class="btn-sm btn-danger" onclick="handleDeleteIncident(${i.incident_id})">Delete</button>` : `<span class="muted">—</span>`}</td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="5" class="muted">No incidents reported.</td></tr>`;
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleReportIncident(e) {
+    e.preventDefault();
+    try {
+      const res = await api("/api/incidents", "POST", { severity: document.getElementById("incidentSeverity").value });
+      toast(`${res.message} (#${res.incident_id})`);
+      loadIncidents();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleDeleteIncident(id) {
+    if (!confirm(`Delete incident #${id}?`)) return;
+    try {
+      const res = await api(`/api/incidents/${id}`, "DELETE");
+      toast(res.message);
+      loadIncidents();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  /* ==================== STAFF & ADMIN ==================== */
+  async function loadStaffAndAdmin() {
+    const r = role();
+    try {
+      if (r === "organizer") {
+        const dir = await api("/api/organizer/directory");
+        state.directory = dir;
+        document.getElementById("dirJudgesTable").innerHTML = dir.judges.length
+          ? dir.judges.map(j => `<tr><td>#${j.user_id}</td><td>${esc(j.full_name)}</td><td>${esc(j.judge_id || "—")}</td><td>${esc(j.qualification || "—")}</td></tr>`).join("")
+          : `<tr><td colspan="4" class="muted">No judges yet.</td></tr>`;
+        document.getElementById("dirVolunteersTable").innerHTML = dir.volunteers.length
+          ? dir.volunteers.map(v => `<tr><td>#${v.user_id}</td><td>${esc(v.full_name)}</td><td>${esc(v.volunteer_id || "—")}</td><td>${esc(v.email)}</td></tr>`).join("")
+          : `<tr><td colspan="4" class="muted">No volunteers yet.</td></tr>`;
+      } else if (r === "admin") {
+        const data = await api("/api/admin/overview");
+        document.getElementById("adminCounts").innerHTML = Object.entries(data.counts).map(([k, v]) => `
+          <div class="stat-card"><div class="stat-label">${esc(k)}</div><div class="stat-value">${v}</div></div>
+        `).join("");
+        document.getElementById("adminUsersTable").innerHTML = data.users.map(u => `
+          <tr>
+            <td>#${u.id}</td>
+            <td><strong>${esc(u.full_name)}</strong></td>
+            <td>${esc(u.email)}</td>
+            <td><span class="badge badge-accent">${esc(u.role)}</span></td>
+            <td>${esc(u.role_code || "—")}</td>
+            <td>
+              ${u.id !== state.user.user_id
+                ? `<button class="btn-sm btn-danger" onclick="handleDeleteUser(${u.id})">Delete</button>`
+                : `<span class="muted">You</span>`}
+            </td>
+          </tr>
+        `).join("");
+      }
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleCreateStaff(e) {
+    e.preventDefault();
+    try {
+      const res = await api("/api/organizer/users", "POST", {
+        role: document.getElementById("staffRole").value,
+        full_name: document.getElementById("staffName").value,
+        email: document.getElementById("staffEmail").value,
+        password: document.getElementById("staffPassword").value,
+        judge_id: document.getElementById("staffJudgeId").value,
+        qualification: document.getElementById("staffQualification").value,
+        volunteer_id: document.getElementById("staffVolunteerId").value,
+      });
+      toast(`${res.message} (ID #${res.user_id})`);
+      e.target.reset();
+      toggleStaffFields();
+      loadStaffAndAdmin();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function handleDeleteUser(userId) {
+    if (!confirm(`Delete user #${userId}?`)) return;
+    try {
+      const res = await api(`/api/admin/users/${userId}`, "DELETE");
+      toast(res.message);
+      loadStaffAndAdmin();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  /* ==================== INIT ==================== */
+  (async function init() {
+    toggleRegFields();
+    toggleStaffFields();
+    await refreshSession();
+  })();
+</script>
 </body>
 </html>
