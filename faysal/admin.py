@@ -24,7 +24,7 @@ def create_admin():
     if admin_id and len(admin_id) > 30:
         return jsonify({"error": "admin_id must be 30 characters or fewer"}), 400
 
-    pw_hash = generate_password_hash(password)
+    pw_hash = generate_password_hash(password, method="pbkdf2:sha256")
 
     conn = get_db()
     try:
