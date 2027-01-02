@@ -5,9 +5,9 @@ from flask import Flask, render_template
 from faysal.admin import admin_bp
 from faysal.auth import auth_bp
 from faysal.incidents import incidents_bp
-from faysal.languages import languages_bp
+from shah.languages import languages_bp
 from faysal.organizer import organizer_bp
-from faysal.projects import projects_bp
+from shah.projects import projects_bp
 from faysal.shifts import shifts_bp
 from faysal.teams import teams_bp
 from faysal.venues import venues_bp
