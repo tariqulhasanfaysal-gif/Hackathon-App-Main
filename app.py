@@ -3,7 +3,6 @@ from dotenv import load_dotenv
 from flask import Flask, render_template
 
 from faysal.admin import admin_bp
-from faysal.auth import auth_bp
 from faysal.incidents import incidents_bp
 from faysal.organizer import organizer_bp
 from faysal.shifts import shifts_bp
