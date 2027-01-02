@@ -8,6 +8,7 @@ from faysal.organizer import organizer_bp
 from faysal.shifts import shifts_bp
 from faysal.teams import teams_bp
 from faysal.venues import venues_bp
+from nidhi.queries.auth_db import auth_bp
 from shah.award import awards_bp
 from shah.budget import budget_bp
 from shah.judging import judging_bp
@@ -20,7 +21,7 @@ load_dotenv()
 app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY", "dev-secret-key")
 
-for bp in (
+for bp in (#bleprint set hocche
     auth_bp,
     teams_bp,
     projects_bp,
@@ -38,7 +39,7 @@ for bp in (
     app.register_blueprint(bp)
 
 
-@app.route("/")
+@app.route("/")#main login page e niye jacche, index html 311
 def portal():
     return render_template("index.html")
 

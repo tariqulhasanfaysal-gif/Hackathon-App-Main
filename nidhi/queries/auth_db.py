@@ -1,8 +1,12 @@
 from typing import Any, Dict, List, Optional
 
 import pymysql
+from flask import Blueprint, jsonify, request, session
+from werkzeug.security import check_password_hash
 
 from .connection import _exists, db_cursor, generate_unique_user_id, hash_password, query_all
+
+auth_bp = Blueprint("auth", __name__)
 
 ROLE_TABLES = {
     "participant": "Participant",
@@ -20,7 +24,7 @@ ROLE_PK_COLUMNS = {
 }
 ROLE_ID_COLUMNS = {"volunteer": "volunteer_code"}
 ROLE_EXTRA_COLUMNS = {
-    "participant": "r.phone_number, r.institution, r.team_id",
+    "participant": "r.phone_number, r.institution, r.team_id, r.team_role",
     "organizer": "r.department",
     "volunteer": "r.volunteer_code",
     "judge": "r.organization, r.expertise",
@@ -41,7 +45,7 @@ def find_user_by_role_and_identifier(role: str, identifier: str) -> Optional[Dic
     """Find a user belonging to `role` matching User.id, role-specific ID, or User.email."""
     if role not in ROLE_TABLES:
         return None
-    raw = identifier.strip()  ##mail naki digit sheta dekhbe
+    raw = identifier.strip()
     if not raw:
         return None
     lower = raw.lower()
@@ -49,25 +53,23 @@ def find_user_by_role_and_identifier(role: str, identifier: str) -> Optional[Dic
 
     conditions = ["LOWER(u.email) = %s"]
     params: List[Any] = [lower]
-    if raw.isdigit():  ##digits hoile id te add hobe
+    if raw.isdigit():
         conditions.append("u.id = %s")
         params.append(int(raw))
     if role_id_col:
         conditions.append(f"LOWER(r.{role_id_col}) = %s")
         params.append(lower)
 
-    sql = (  ##sql query create hoitese
+    sql = (
         f"SELECT u.id, u.email, u.full_name, u.password_hash, u.role, {ROLE_EXTRA_COLUMNS[role]} "
         f"FROM `User` u INNER JOIN `{ROLE_TABLES[role]}` r ON r.{ROLE_PK_COLUMNS[role]} = u.id "
         f"WHERE ({' OR '.join(conditions)}) LIMIT 1"
     )
-    with db_cursor() as cur:  ##connection create kortesi database er shathe
-        cur.execute(sql, tuple(params))  # tuple e parameter pass kore ditesi
-        return cur.fetchone()  # fetch dile onekgula row ashe, fetchone dile ekta row ashe
-    # return hobe auth.controller e
+    with db_cursor() as cur:
+        cur.execute(sql, tuple(params))
+        return cur.fetchone()
 
 
-##create kortese account
 def create_user_with_role(
     role: str,
     email: str,
@@ -112,12 +114,12 @@ def create_user_with_role(
                 "INSERT INTO `User` (id, email, full_name, password_hash, role) VALUES (%s, %s, %s, %s, %s)",
                 (user_id, normalized_email, full_name.strip(), pw_hash, role),
             )
-            if role == "participant":  # participant hoile participant table e upload
+            if role == "participant":
                 cur.execute(
                     "INSERT INTO `Participant` (user_id, phone_number, institution) VALUES (%s, %s, %s)",
                     (user_id, phone_number.strip(), institution.strip()),
                 )
-            else:  # volunteer hoile volunteeer table e upload
+            else:
                 cur.execute(
                     "INSERT INTO `Volunteer` (volunteer_id, volunteer_code) VALUES (%s, %s)",
                     (user_id, volunteer_id.strip() or None),
@@ -125,3 +127,146 @@ def create_user_with_role(
     except pymysql.err.IntegrityError as exc:
         raise ValueError("User ID, email, phone number, or volunteer code already exists.") from exc
     return {"id": user_id, "email": normalized_email, "full_name": full_name.strip()}
+
+
+@auth_bp.route("/api/register", methods=["POST"])
+def api_register():
+    data = request.get_json(silent=True) or {}
+    role = str(data.get("role", "participant")).strip().lower()
+    full_name = str(data.get("full_name", "")).strip()
+    email = str(data.get("email", "")).strip().lower()
+    password = data.get("password", "")
+    phone_number = str(data.get("phone_number", "")).strip()
+    institution = str(data.get("institution", "")).strip()
+    volunteer_id = str(data.get("volunteer_id", "") or data.get("volunteer_code", "")).strip()
+
+    raw_user_id = data.get("requested_user_id")
+    if raw_user_id is None:
+        raw_user_id = data.get("user_id")
+    raw_user_id_str = str(raw_user_id).strip() if raw_user_id is not None else ""
+    requested_user_id = None
+    if raw_user_id_str:
+        if not raw_user_id_str.isdigit():
+            return jsonify({"error": "User ID must be a 6-digit number between 100000 and 999999."}), 400
+        requested_user_id = int(raw_user_id_str)
+
+    if not full_name or not email or not password:
+        return jsonify({"error": "Full name, email, and password are required"}), 400
+
+    if role not in ("participant", "volunteer"):
+        return jsonify({"error": "Self-signup is only enabled for participant and volunteer."}), 403
+
+    if role == "participant" and (not phone_number or not institution):
+        return jsonify({"error": "Phone number and institution are required"}), 400
+
+    try:
+        created = create_user_with_role(
+            role=role,
+            email=email,
+            full_name=full_name,
+            password=password,
+            phone_number=phone_number,
+            institution=institution,
+            volunteer_id=volunteer_id,
+            requested_user_id=requested_user_id,
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        status = 409 if ("already exist" in msg.lower() or "already taken" in msg.lower()) else 400
+        return jsonify({"error": msg}), status
+
+    return jsonify({
+        "message": "Registration successful",
+        "user_id": created["id"],
+        "email": created["email"],
+        "full_name": created["full_name"],
+        "role": role.title(),
+    }), 201
+
+
+@auth_bp.route("/api/login", methods=["POST"])
+def api_login():
+    data = request.get_json(silent=True) or {}
+    role = str(data.get("role", "")).strip().lower()
+    identifier = str(data.get("identifier", "") or data.get("email", "")).strip()
+    password = data.get("password", "")
+
+    if not identifier or not password:
+        return jsonify({"error": "Identifier (email, user ID, or volunteer code) and password are required"}), 400
+
+    user = None
+    matched_role = None
+
+    if role:
+        if role not in ROLE_TABLES:
+            return jsonify({"error": "Invalid role selected"}), 400
+        user = find_user_by_role_and_identifier(role, identifier)
+        matched_role = role
+    else:
+        for candidate_role in ROLE_TABLES:
+            found = find_user_by_role_and_identifier(candidate_role, identifier)
+            if found:
+                user = found
+                matched_role = candidate_role
+                break
+
+    if not user or not check_password_hash(user["password_hash"], password):
+        return jsonify({"error": "Invalid role, identifier, or password"}), 401
+
+    session.clear()
+    session["user_id"] = user["id"]
+    session["email"] = user["email"]
+    session["full_name"] = user["full_name"]
+    session["role"] = matched_role
+    session["role_code"] = user.get("volunteer_code")
+
+    return jsonify({
+        "message": "Login successful",
+        "user_id": user["id"],
+        "email": user["email"],
+        "full_name": user["full_name"],
+        "role": matched_role.title(),
+        "role_code": user.get("volunteer_code"),
+        "team_id": user.get("team_id"),
+        "team_role": user.get("team_role"),
+    }), 200
+
+
+@auth_bp.route("/api/logout", methods=["POST"])
+def api_logout():
+    session.clear()
+    return jsonify({"message": "Logged out"}), 200
+
+
+@auth_bp.route("/api/me", methods=["GET"])
+def me():
+    if "user_id" not in session or session.get("role") not in ROLE_TABLES:
+        return jsonify({"logged_in": False}), 200
+
+    role = session["role"]
+    with db_cursor() as cur:
+        cur.execute(
+            "SELECT u.id, u.email, u.full_name, u.role, p.team_id, p.team_role, v.volunteer_code "
+            "FROM `User` u "
+            "LEFT JOIN `Participant` p ON u.id = p.user_id "
+            "LEFT JOIN `Volunteer` v ON u.id = v.volunteer_id "
+            "WHERE u.id = %s LIMIT 1",
+            (session["user_id"],),
+        )
+        user = cur.fetchone()
+
+    if not user:
+        session.clear()
+        return jsonify({"logged_in": False}), 200
+
+    normalized_role = (user["role"] or role).strip().lower()
+    return jsonify({
+        "logged_in": True,
+        "user_id": user["id"],
+        "email": user["email"],
+        "full_name": user["full_name"],
+        "role": normalized_role.title(),
+        "role_code": user.get("volunteer_code"),
+        "team_id": user.get("team_id"),
+        "team_role": user.get("team_role"),
+    }), 200

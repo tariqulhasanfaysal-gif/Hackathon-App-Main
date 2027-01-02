@@ -4,6 +4,7 @@ from .auth_db import (
     ROLE_ID_COLUMNS,
     ROLE_PK_COLUMNS,
     ROLE_TABLES,
+    auth_bp,
     create_user_with_role,
     find_user_by_role_and_identifier,
     list_participants,

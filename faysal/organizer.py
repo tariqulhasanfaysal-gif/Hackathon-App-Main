@@ -25,7 +25,7 @@ def organizer_create_user():
     if role not in ("Judge", "Volunteer"):
         return jsonify({"error": "Organizers can only create Judge or Volunteer accounts"}), 400
 
-    pw_hash = generate_password_hash(password)
+    pw_hash = generate_password_hash(password, method="pbkdf2:sha256")
 
     conn = get_db()
     try:
