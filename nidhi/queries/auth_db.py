@@ -17,18 +17,22 @@ ROLE_TABLES = {
 }
 ROLE_PK_COLUMNS = {
     "participant": "user_id",
-    "organizer": "Organizer_id",
+    "organizer": "user_id",
+    "volunteer": "user_id",
+    "judge": "user_id",
+    "admin": "user_id",
+}
+ROLE_ID_COLUMNS = {
     "volunteer": "volunteer_id",
     "judge": "judge_id",
-    "admin": "Admin_id",
+    "admin": "admin_id",
 }
-ROLE_ID_COLUMNS = {"volunteer": "volunteer_code"}
 ROLE_EXTRA_COLUMNS = {
     "participant": "r.phone_number, r.institution, r.team_id, r.team_role",
     "organizer": "r.department",
-    "volunteer": "r.volunteer_code",
-    "judge": "r.organization, r.expertise",
-    "admin": "r.admin_name",
+    "volunteer": "r.volunteer_id AS role_code",
+    "judge": "r.judge_id AS role_code, r.qualification",
+    "admin": "r.admin_id AS role_code",
 }
 
 
@@ -105,14 +109,14 @@ def create_user_with_role(
             ):
                 raise ValueError("A participant with this phone number already exists.")
             if role == "volunteer" and volunteer_id.strip() and _exists(
-                cur, "SELECT 1 FROM `Volunteer` WHERE LOWER(volunteer_code) = %s LIMIT 1", (volunteer_id.strip().lower(),)
+                cur, "SELECT 1 FROM `Volunteer` WHERE LOWER(volunteer_id) = %s LIMIT 1", (volunteer_id.strip().lower(),)
             ):
-                raise ValueError("That volunteer code is already taken.")
+                raise ValueError("That volunteer ID is already taken.")
 
             user_id = requested_user_id if requested_user_id is not None else generate_unique_user_id(cur)
             cur.execute(
                 "INSERT INTO `User` (id, email, full_name, password_hash, role) VALUES (%s, %s, %s, %s, %s)",
-                (user_id, normalized_email, full_name.strip(), pw_hash, role),
+                (user_id, normalized_email, full_name.strip(), pw_hash, role.title()),
             )
             if role == "participant":
                 cur.execute(
@@ -121,11 +125,11 @@ def create_user_with_role(
                 )
             else:
                 cur.execute(
-                    "INSERT INTO `Volunteer` (volunteer_id, volunteer_code) VALUES (%s, %s)",
+                    "INSERT INTO `Volunteer` (user_id, volunteer_id) VALUES (%s, %s)",
                     (user_id, volunteer_id.strip() or None),
                 )
     except pymysql.err.IntegrityError as exc:
-        raise ValueError("User ID, email, phone number, or volunteer code already exists.") from exc
+        raise ValueError("User ID, email, phone number, or volunteer ID already exists.") from exc
     return {"id": user_id, "email": normalized_email, "full_name": full_name.strip()}
 
 
@@ -192,7 +196,7 @@ def api_login():
     password = data.get("password", "")
 
     if not identifier or not password:
-        return jsonify({"error": "Identifier (email, user ID, or volunteer code) and password are required"}), 400
+        return jsonify({"error": "Identifier (email, user ID, or role ID) and password are required"}), 400
 
     user = None
     matched_role = None
@@ -218,7 +222,7 @@ def api_login():
     session["email"] = user["email"]
     session["full_name"] = user["full_name"]
     session["role"] = matched_role
-    session["role_code"] = user.get("volunteer_code")
+    session["role_code"] = user.get("role_code")
 
     return jsonify({
         "message": "Login successful",
@@ -226,7 +230,7 @@ def api_login():
         "email": user["email"],
         "full_name": user["full_name"],
         "role": matched_role.title(),
-        "role_code": user.get("volunteer_code"),
+        "role_code": user.get("role_code"),
         "team_id": user.get("team_id"),
         "team_role": user.get("team_role"),
     }), 200
@@ -246,10 +250,13 @@ def me():
     role = session["role"]
     with db_cursor() as cur:
         cur.execute(
-            "SELECT u.id, u.email, u.full_name, u.role, p.team_id, p.team_role, v.volunteer_code "
+            "SELECT u.id, u.email, u.full_name, u.role, p.team_id, p.team_role, "
+            "COALESCE(a.admin_id, j.judge_id, v.volunteer_id) AS role_code "
             "FROM `User` u "
             "LEFT JOIN `Participant` p ON u.id = p.user_id "
-            "LEFT JOIN `Volunteer` v ON u.id = v.volunteer_id "
+            "LEFT JOIN `Volunteer` v ON u.id = v.user_id "
+            "LEFT JOIN `Judge` j ON u.id = j.user_id "
+            "LEFT JOIN `Admin` a ON u.id = a.user_id "
             "WHERE u.id = %s LIMIT 1",
             (session["user_id"],),
         )
@@ -266,7 +273,7 @@ def me():
         "email": user["email"],
         "full_name": user["full_name"],
         "role": normalized_role.title(),
-        "role_code": user.get("volunteer_code"),
+        "role_code": user.get("role_code"),
         "team_id": user.get("team_id"),
         "team_role": user.get("team_role"),
     }), 200
